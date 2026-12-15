@@ -41,7 +41,7 @@ You need a Cloudflare account, a Meta developer account, and a public Instagram 
 
 ### 1. Deploy your own copy
 
-After `npm ci`, run the following in the project directory.
+You can deploy directly from this folder without uploading the project to GitHub. After `npm ci`, run these commands in the project directory. If your Cloudflare account already has a Worker called `comment-to-dm`, choose a unique `name` in [wrangler.jsonc](wrangler.jsonc) before deploying.
 
 ```sh
 npm run setup
@@ -49,9 +49,9 @@ npx wrangler login
 npm run deploy
 ```
 
-1. Setup generates a private, Git-ignored `.secrets.json`. Save a backup in your password manager. Re-running setup preserves the file.
-2. Sign in to Cloudflare when prompted and allow Wrangler to deploy. If you already have a Worker called `comment-to-dm`, give this copy a unique `name` in [wrangler.jsonc](wrangler.jsonc) first.
-3. Open the HTTPS `workers.dev` address printed by Wrangler. Sign in with `ADMIN_KEY` from your local file. Keep the keys private. The deploy command uploads them as encrypted Worker secrets.
+1. Setup installs local Git checks and creates a private file **outside the repository**. It prints the path without showing the keys. Back up this file in your password manager. See [protecting your keys](#protecting-your-keys) if you already deployed a previous version.
+2. Sign in to Cloudflare when prompted. The deploy command uploads the three generated keys as [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/#upload-secrets-alongside-code).
+3. Open the HTTPS `workers.dev` address printed by Wrangler and verify it belongs to your deployment. Run `npm run copy-admin` and paste the copied value into **Admin key**. This copies just the dashboard key without printing it. Clear your clipboard and any clipboard history afterward. If you use a synced clipboard, consider using your password manager’s autofill instead.
 
 The Worker includes the dashboard, a scheduled check and a SQLite-backed Durable Object for storage and delivery. Cloudflare creates the storage on deployment. Your computer can go offline.
 
@@ -60,9 +60,18 @@ The Worker includes the dashboard, a scheduled check and a SQLite-backed Durable
 1. In [Meta for Developers](https://developers.facebook.com/apps/), create a business app with the Instagram use case for managing messages and content. Choose **API setup with Instagram Login**. Follow [Meta’s app creation guide](https://developers.facebook.com/documentation/instagram-platform/create-an-instagram-app) if the dashboard labels differ.
 2. Enable `instagram_business_basic` and `instagram_business_manage_comments`. Meta currently lists these for [comment moderation](https://developers.facebook.com/documentation/instagram-platform/comment-moderation) and [comment-triggered private replies](https://developers.facebook.com/documentation/instagram-platform/private-replies) with Instagram Login. This app does not read your inbox or send follow-up campaigns.
 3. Under **Generate access tokens**, add your public Business or Creator account. Accept the tester invite in Instagram if prompted. Click **Generate token**, sign in and copy the [long-lived Instagram user token](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/get-started). Use a freshly generated token.
-4. In your deployed dashboard, select **Connect Instagram** and paste the token. The Worker looks up your username and account ID. Confirm the username before enabling any automations.
+4. In your deployed dashboard, select **Connect Instagram** and paste the token in **Instagram user token**. Keep it out of chat, shell commands, source files and screenshots. The Worker checks your profile and encrypts the token. Clear the clipboard after use.
+5. Verify your username in the top right and open **Posts & Reels**. Seeing your videos confirms the app can read your media. A fresh workspace has no automations, so connecting alone sends nothing.
 
 Meta documents Standard Access for professional accounts you manage and add to your app. App mode, permissions and review status can affect access to real commenters. Follow any live-mode or review requirements shown in your Meta dashboard. Each creator should use their own app and deployment. Serving unrelated accounts from a shared app requires [Advanced Access and review](https://developers.facebook.com/documentation/instagram-platform/overview).
+
+#### Run a controlled first test
+
+1. In **Posts & Reels**, select an existing video. Use a temporary keyword such as `link-test-8472` and a safe HTTPS link you control. For a private first test, clear **Public reply**. Leave **Also reply to matches from the past 7 days** off.
+2. Keep the rule active and save. The preview checks the keyword locally. An active rule will respond to anyone who actually posts that keyword.
+3. From another Instagram account, post the temporary keyword as a **new top-level comment**. Use an account with an accepted tester role if your app is in development. The connected creator’s own comments are ignored.
+4. Allow a couple of minutes for one active video, then refresh **Activity**. Check the other account’s inbox and message requests. On a new deployment, [Cloudflare can take up to 15 minutes to activate the schedule](https://developers.cloudflare.com/workers/configuration/cron-triggers/). The preview alone cannot verify delivery.
+5. To test public confirmation, add the reply and post a fresh test comment. That reply will be public. Once satisfied, change the keyword to `link` and verify the final resource, or pause the rule. Webhooks are optional for this test.
 
 ### 3. Choose an existing or newly published video
 
@@ -82,7 +91,7 @@ Meta documents Standard Access for professional accounts you manage and add to y
 Meta’s [webhook setup guide](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup) requires a live app, Advanced Access for comment notifications, and business verification for production. Scheduled checks work independently of webhook setup.
 
 1. Run `npx wrangler secret put META_APP_SECRET` and enter the Meta App Secret used to sign webhook requests. Keep it separate from your access token and admin key.
-2. In the Instagram webhook settings, use `https://<your-worker-host>/webhook` as the callback and `WEBHOOK_VERIFY_TOKEN` from `.secrets.json` as the verify token. Choose the **comments** field with values included.
+2. In the Instagram webhook settings, use `https://<your-worker-host>/webhook` as the callback and `WEBHOOK_VERIFY_TOKEN` from your private Worker key file as the verify token. Choose the **comments** field with values included.
 3. Reload the deployed dashboard. Open your account menu and click **Subscribe account**. This enables notifications for the connected Instagram account using `/subscribed_apps`.
 4. Leave a new matching comment and check the last event time in the account menu. Meta’s sample events may have a different account ID and will be ignored.
 
@@ -104,7 +113,15 @@ There is **no monthly contact limit in this app**, subscription to a chatbot ser
 - A successful send means Meta accepted the request. It does not confirm that the recipient read it. The app retries explicit transient errors up to five times and pauses on rate limits. A public reply retry never repeats a confirmed DM. If Activity says **unknown**, check Instagram manually before replying.
 - The Worker stores the Instagram token encrypted with AES-GCM using `TOKEN_KEY`. The dashboard uses a signed, seven-day HttpOnly session cookie. The Worker keeps rules, counters, comment IDs, delivery state and outgoing message snapshots. It does not save commenters’ handles, their comment text or a contact list. Daily cleanup removes completed jobs older than eight days.
 - Dashboard tokens normally last 60 days. The Worker attempts [token renewal](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login) after two days and then every 30 days. If Instagram revokes the token, reconnect the same account from the account menu. Keep `TOKEN_KEY` unchanged on updates.
-- Do not share `.secrets.json`, local Wrangler data, tokens or an authenticated session. Never set `DEMO=true` on a public deployment. When retiring a deployment, pause rules, revoke the token in Meta, remove any webhook subscription and remove the Worker and its stored data in Cloudflare.
+- Never set `DEMO=true` on a public deployment. When retiring a deployment, pause rules, revoke the token in Meta, remove any webhook subscription and remove the Worker and its stored data in Cloudflare.
+
+## Protecting your keys
+
+- **Storage.** The generated file lives under `~/.config/comment-to-dm/<checkout-id>/secrets.json`. It contains plaintext Worker keys with owner-only permissions on macOS and Linux. Setup derives the ID from the checkout’s absolute path. Running setup again in the same place preserves the keys. Your Instagram token belongs only in **Connect Instagram**. Never share the private file, Wrangler state, clipboard contents or a signed-in session.
+- **Moving or upgrading.** Preserve the original `TOKEN_KEY` to decrypt the stored Instagram token. If you move the project, run `npm run deploy -- --dry-run` to locate the expected file and restore your private backup before deploying. If you have a legacy `.secrets.json`, setup stops and prints the destination. Move the file there privately, keep permissions at `0600` on macOS/Linux and run setup again.
+- **Git.** Run `npm run protect` in each clone, or run `npm run setup` to install the same checks. The pre-commit hook scans the index. The pre-push hook checks outgoing commits and their ancestors, including earlier versions of deleted files. Run `npm run check:secrets` to scan the index and all local refs yourself. Custom hooks are preserved. If you have them, integrate `node scripts/check-secrets.js --pre-commit` and `node scripts/check-secrets.js --pre-push` into the respective hooks, passing Git’s original stdin to the pre-push check.
+- **Limits.** These local checks look for sensitive filenames, generated keys and common credential patterns. They can miss secrets or be bypassed. Review staged changes privately and enable [GitHub push protection](https://docs.github.com/en/code-security/how-tos/secure-your-secrets/work-with-leak-prevention/push-protection-on-the-command-line) where available. Share a clean `git archive` after checking the committed files. The dashboard’s [asset allowlist](public/.assetsignore) limits what Wrangler serves publicly.
+- **If a credential is exposed**, [revoke or rotate it immediately](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository). Deleting it in a later commit leaves it in history. For an exposed Instagram token, revoke it in Meta and reconnect with a fresh token. For an exposed Worker key file, replace the affected keys, redeploy and reconnect Instagram if the encryption key changed.
 
 ## Maintenance
 

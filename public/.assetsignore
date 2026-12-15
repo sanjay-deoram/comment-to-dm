@@ -1,0 +1,8 @@
+# Only these dashboard assets are public. Wrangler handles _headers separately.
+*
+!/index.html
+!/app.js
+!/icons.js
+!/match.js
+!/mark.svg
+!/style.css

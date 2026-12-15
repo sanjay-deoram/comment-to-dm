@@ -368,7 +368,9 @@ $('#subscribe').onclick = () => submit($('#subscribe'), async () => {
 $('#connect').onsubmit = event => {
   event.preventDefault();
   submit($('#connect button'), async () => {
-    await api('connect', { token: $('#connect input').value });
+    const token = $('#connect input').value.trim();
+    $('#connect').reset();
+    await api('connect', { token });
     $('#settings').close();
     await load();
     notice('Instagram connected');
@@ -381,8 +383,9 @@ $('#logout').onclick = () => submit($('#logout'), async () => {
 $('#login').onsubmit = event => {
   event.preventDefault();
   submit($('#login button'), async () => {
-    await api('login', { key: $('#login input').value.trim() });
+    const key = $('#login input').value.trim();
     $('#login').reset();
+    await api('login', { key });
     await load();
   }, $('#login .error'));
 };

@@ -2,7 +2,14 @@ node_modules/
 .wrangler/
 .dev.vars*
 .env*
-.secrets*.json
+.secrets*
+secrets*.json*
+credentials*.json*
+*.pem
+*.key
+*.p12
+*.p8
+*.pfx
 coverage/
 dist/
 .DS_Store

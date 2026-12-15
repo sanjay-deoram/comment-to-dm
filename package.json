@@ -9,8 +9,11 @@
   },
   "scripts": {
     "dev": "wrangler dev --local --ip 127.0.0.1 --var DEMO:true",
-    "setup": "node scripts/setup.js",
-    "deploy": "wrangler deploy --secrets-file .secrets.json",
+    "setup": "node scripts/install-hooks.js && node scripts/setup.js setup",
+    "protect": "node scripts/install-hooks.js",
+    "check:secrets": "node scripts/check-secrets.js",
+    "copy-admin": "node scripts/setup.js copy-admin",
+    "deploy": "node scripts/setup.js deploy",
     "check": "wrangler deploy --dry-run",
     "test": "node --test"
   },
