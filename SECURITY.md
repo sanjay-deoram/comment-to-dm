@@ -1,0 +1,17 @@
+# Security
+
+Please report vulnerabilities through **Security → Report a vulnerability** on the [GitHub repository](https://github.com/sanjay-deoram/comment-to-dm/security/advisories/new). Include the affected revision, expected behavior, actual behavior, and a minimal reproduction with fake data. Keep credentials, real comments, personal data, and raw request logs out of reports and public issues.
+
+## Running a private deployment
+
+- Use one Cloudflare deployment and one Meta app for the professional account you manage. Anyone with the admin key can configure automations. Treat the Worker account, deployment tooling and people with deployment access as trusted.
+- Use the HTTPS address printed by your own deployment. Sign in with the admin key and enter the Instagram user token only in **Connect Instagram**. The dashboard HTML is public. The production API requires a signed session except for sign-in, sign-out and the separately authenticated optional webhook.
+- Back up the generated Worker keys privately. The local key file contains plaintext secrets. The deployed Worker needs the encryption key to read the stored Instagram token. Avoid logging request bodies, cookies, authorization headers or full URLs, including token refresh requests and webhook verification URLs.
+- Run `npm run protect` in each clone. Review changes before running scripts or deploying, especially contributions touching the dashboard, deployment scripts, dependencies and Git hooks. Keep production credentials away from untrusted builds.
+- Keep the demo on loopback. Never deploy with `DEMO=true`. Use a private test keyword and leave historical matching disabled for a first test.
+
+## If a secret is exposed
+
+Revoke exposed Instagram or Cloudflare credentials with the provider immediately. Rotate an exposed admin key and redeploy to invalidate existing signed sessions. If the token encryption key was compromised, revoke the Instagram token, replace the affected keys, redeploy and reconnect the same account with a fresh token. Update webhook secrets on both sides if applicable. Removing a file from Git alone does not revoke leaked credentials.
+
+See the [setup and recovery instructions](README.md#protecting-your-keys) for storage locations and migration guidance.

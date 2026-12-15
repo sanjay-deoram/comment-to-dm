@@ -67,9 +67,10 @@ async function setup(t, demo = false) {
   }));
   t.after(() => mf.dispose());
   let cookie = '';
-  const get = path => mf.dispatchFetch(origin + path, { headers: { cookie } });
-  const post = (path, data, headers) => mf.dispatchFetch(origin + path, {
-    method: 'POST', body: JSON.stringify(data), headers: { cookie, origin, 'Content-Type': 'application/json', ...headers },
+  const base = demo ? 'http://127.0.0.1:8787' : origin;
+  const get = path => mf.dispatchFetch(base + path, { headers: { cookie } });
+  const post = (path, data, headers) => mf.dispatchFetch(base + path, {
+    method: 'POST', body: JSON.stringify(data), headers: { cookie, origin: base, 'Content-Type': 'application/json', ...headers },
   });
   const state = async () => (await get('/api/state')).json();
   async function connect() {
@@ -93,12 +94,29 @@ async function setup(t, demo = false) {
 }
 
 test('demo runs without keys, persists edits and cannot contact Instagram', async t => {
-  const { state, post, calls } = await setup(t, true);
+  const { state, post, calls, mf } = await setup(t, true);
+  assert.equal((await mf.dispatchFetch(origin + '/api/state')).status, 403);
   const { rules } = await state();
   assert.equal(rules.length, 5);
   assert.equal((await post('/api/rules', { ...rules[0], enabled: false })).status, 200);
   assert.equal((await state()).rules[0].enabled, false);
   assert.equal((await post('/api/connect', { token })).status, 404);
+  assert.deepEqual(calls, []);
+});
+
+test('production requires HTTPS, limits public request sizes and rejects tampered sessions', async t => {
+  const { mf, post, calls } = await setup(t);
+  assert.equal((await mf.dispatchFetch('http://app.test/api/state')).status, 403);
+  assert.equal((await post('/api/login', { key: 'x'.repeat(5000) })).status, 413);
+  const headers = { 'x-hub-signature-256': 'sha256=' + 'a'.repeat(64) };
+  assert.equal((await post('/webhook', { data: 'x'.repeat(1024 * 1024) }, headers)).status, 413);
+  const login = await post('/api/login', { key: bindings.ADMIN_KEY });
+  const cookie = login.headers.get('set-cookie');
+  assert.match(cookie, /Secure; HttpOnly; SameSite=Strict/);
+  const altered = cookie.split(';')[0].replace('session=', 'session=9');
+  const response = await mf.dispatchFetch(origin + '/api/state', { headers: { cookie: altered } });
+  assert.equal(response.status, 401);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.deepEqual(calls, []);
 });
 

@@ -4,6 +4,26 @@ export { Workspace } from './workspace.js';
 const json = (error, status) => Response.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
 const workspace = env => env.WORKSPACE.getByName(env.DEMO === 'true' ? 'demo' : 'owner');
 
+// Bound unauthenticated input even when the sender omits Content-Length.
+async function limitedBody(request, limit) {
+  if (Number(request.headers.get('content-length')) > limit) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new Blob(chunks).arrayBuffer();
+}
+
 async function webhook(request, env, params) {
   if (!env.META_APP_SECRET || !env.WEBHOOK_VERIFY_TOKEN || env.DEMO === 'true') return json('Disabled', 404);
   if (request.method === 'GET') {
@@ -13,8 +33,9 @@ async function webhook(request, env, params) {
     return new Response(challenge, { headers: { 'Cache-Control': 'no-store' } });
   }
   const signature = request.headers.get('x-hub-signature-256');
-  if (request.method !== 'POST' || !signature?.startsWith('sha256=')) return json('Signature required', 403);
-  const body = await request.arrayBuffer();
+  if (request.method !== 'POST' || !/^sha256=[a-f0-9]{64}$/i.test(signature)) return json('Signature required', 403);
+  const body = await limitedBody(request, 1024 * 1024);
+  if (!body) return json('Webhook too large', 413);
   if (!await verify(env.META_APP_SECRET, body, signature.slice(7))) return json('Invalid signature', 403);
   return workspace(env).fetch('https://internal/webhook', { method: 'POST', body });
 }
@@ -32,7 +53,9 @@ async function dashboard(request, env, url) {
     if (post && ['/api/login', '/api/logout'].includes(url.pathname)) {
       let session = '';
       if (url.pathname === '/api/login') {
-        const body = await request.json().catch(() => null);
+        const raw = await limitedBody(request, 4096);
+        if (!raw) return json('Login request too large', 413);
+        const body = await new Response(raw).json().catch(() => null);
         session = await issueSession(env.ADMIN_KEY, body?.key);
         if (!session) return json('Invalid admin key.', 401);
       }
@@ -49,6 +72,11 @@ async function dashboard(request, env, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (env.DEMO === 'true') {
+      if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return json('Demo is local only.', 403);
+    } else if (url.protocol !== 'https:') {
+      return json('Use HTTPS.', 403);
+    }
     if (url.pathname === '/webhook') return webhook(request, env, url.searchParams);
     if (url.pathname.startsWith('/api/')) return dashboard(request, env, url);
     return json('Not found', 404);
