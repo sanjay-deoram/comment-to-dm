@@ -17,6 +17,12 @@ const token = 'test-access-token';
 async function setup(t, demo = false) {
   const calls = [];
   const comments = [];
+  const latest = { id: '18001', caption: 'First', media_type: 'IMAGE', media_url: 'https://img.cdninstagram.com/first.jpg' };
+  const older = {
+    id: '18007', caption: 'Starter kit\nComment LINK for my template', media_type: 'VIDEO',
+    permalink: 'https://www.instagram.com/reel/OldExample/', timestamp: '2022-10-12T12:00:00+0000',
+    thumbnail_url: 'https://img.cdninstagram.com/old.jpg', media_url: 'https://img.cdninstagram.com/old.mp4',
+  };
   let currentToken = token;
   const sources = globSync('src/*.js').filter(path => path !== 'src/index.js');
   const mf = new Miniflare(convertV4MiniflareOptions({
@@ -39,9 +45,20 @@ async function setup(t, demo = false) {
       calls.push({ path: url.pathname, body });
       switch (url.pathname) {
         case '/v27.0/me': return Response.json(owner);
-        case '/v27.0/200/media': return Response.json({ data: [{ id: '18001', caption: 'First' }] });
+        case '/v27.0/200/media': {
+          const fields = url.searchParams.get('fields').split(',');
+          assert.ok(fields.includes('thumbnail_url') && fields.includes('media_type'));
+          assert.ok(!fields.includes('media_product_type'));
+          if (url.searchParams.has('after')) {
+            assert.equal(url.searchParams.get('after'), 'page+2=');
+            return Response.json({ data: [older] });
+          }
+          return Response.json({ data: [latest], paging: { next: 'https://graph.instagram.com/next', cursors: { after: 'page+2=' } } });
+        }
         case '/v27.0/200/subscribed_apps': return Response.json({ success: true });
-        case '/v27.0/18001/comments': return Response.json({ data: comments });
+        case '/v27.0/18001/comments':
+        case '/v27.0/18009/comments':
+        case '/v27.0/18007/comments': return Response.json({ data: comments });
         case '/v27.0/200/messages': return Response.json({ message_id: 'abc' });
         case '/v27.0/300/replies': return Response.json({ id: '301' });
         default: throw new Error('Unexpected Graph request ' + url.pathname);
@@ -72,7 +89,7 @@ async function setup(t, demo = false) {
     }
     assert.fail(JSON.stringify(await state()) + JSON.stringify(calls));
   }
-  return { mf, get, post, calls, comments, connect, state, sent };
+  return { mf, get, post, calls, comments, connect, state, sent, latest };
 }
 
 test('demo runs without keys, persists edits and cannot contact Instagram', async t => {
@@ -106,6 +123,75 @@ test('private workspace, owner discovery, media picker and scheduled delivery', 
     { path: '/v27.0/300/replies', body: { message: demoPosts[0].reply } },
   ]);
   assert.equal((await get('/tick')).status, 404);
+});
+
+test('browse an older Reel, attach LINK and get new comments even years after publication', async t => {
+  const { get, post, connect, latest, mf, comments, calls, sent } = await setup(t);
+  await connect();
+  const first = await (await get('/api/media')).json();
+  assert.equal(first.posts[0].thumbnail, latest.media_url);
+  const page = await (await get('/api/media?after=' + encodeURIComponent(first.next))).json();
+  const [reel] = page.posts;
+  assert.equal(page.next, null);
+  assert.equal(reel.media, '18007');
+  assert.equal(reel.type, 'Reel');
+  assert.equal(reel.title, 'Starter kit');
+  assert.match(reel.caption, /Comment LINK/);
+  assert.equal(reel.thumbnail, 'https://img.cdninstagram.com/old.jpg');
+  assert.equal(JSON.stringify(page).includes('.mp4'), false);
+  const rule = { ...demoPosts[6], title: reel.title, media: reel.media, keyword: 'link', create: true };
+  assert.equal((await post('/api/rules', rule)).status, 200);
+  await post('/api/rules', { ...demoPosts[0], enabled: false });
+  comments.push(
+    { id: '300', from: { id: '701' }, text: 'LINK!', timestamp: new Date().toISOString() },
+    { id: '299', from: { id: '702' }, text: 'link', timestamp: new Date(Date.now() - 60_000).toISOString() },
+  );
+  await (await mf.getWorker()).scheduled({ cron: '* * * * *' });
+  const result = await sent();
+  assert.deepEqual(result.activity.map(job => job.comment), ['300']);
+  assert.equal(calls.at(-3).path, '/v27.0/18007/comments');
+  assert.equal(calls.at(-2).body.recipient.comment_id, '300');
+  assert.ok(calls.at(-2).body.message.text.endsWith(rule.url));
+  assert.equal(calls.at(-1).path, '/v27.0/300/replies');
+});
+
+test('refresh after publishing and deliver the resource assigned to the new video', async t => {
+  const { get, post, connect, latest, mf, comments, calls, sent } = await setup(t);
+  await connect();
+  assert.equal((await (await get('/api/media')).json()).posts[0].media, '18001');
+  Object.assign(latest, { id: '18009', media_type: 'VIDEO', caption: 'Just published' });
+  const refreshed = await (await get('/api/media')).json();
+  const [video] = refreshed.posts;
+  assert.equal(video.media, '18009');
+  assert.equal(video.type, 'Video');
+  assert.equal(video.thumbnail, undefined);
+  const rule = { ...demoPosts[0], media: video.media, title: video.title, url: 'https://example.com/new', create: true };
+  assert.equal((await post('/api/rules', rule)).status, 200);
+  await (await mf.getWorker()).scheduled({ cron: '* * * * *' });
+  comments.push({ id: '300', from: { id: '701' }, text: 'design', timestamp: new Date().toISOString() });
+  await (await mf.getWorker()).scheduled({ cron: '* * * * *' });
+  const result = await sent();
+  assert.equal(result.activity[0].media, video.media);
+  assert.equal(calls.at(-3).path, '/v27.0/18009/comments');
+  assert.ok(calls.at(-2).body.message.text.endsWith(rule.url));
+  assert.equal(calls.at(-1).path, '/v27.0/300/replies');
+});
+
+test('explicit recent-comment opt-in is creation-only and cannot bypass the reply window', async t => {
+  const { post, connect, comments, mf, sent } = await setup(t);
+  await connect();
+  const rule = { ...demoPosts[6], keyword: 'link', create: true, includeRecent: true };
+  assert.equal((await post('/api/rules', { ...rule, enabled: false })).status, 400);
+  assert.equal((await post('/api/rules', rule)).status, 200);
+  assert.equal((await post('/api/rules', rule)).status, 409);
+  assert.equal((await post('/api/rules', { ...rule, create: false })).status, 400);
+  await post('/api/rules', { ...demoPosts[0], enabled: false });
+  for (const [id, days] of [['300', 3], ['299', 8]]) {
+    comments.push({ id, text: 'Link', from: { id: '711' }, timestamp: new Date(Date.now() - days * 86_400_000).toISOString() });
+  }
+  await (await mf.getWorker()).scheduled({ cron: '* * * * *' });
+  const result = await sent();
+  assert.deepEqual(result.activity.map(job => job.comment), ['300']);
 });
 
 test('webhook handshake, raw signature, duplicate notifications and polling share one job', async t => {

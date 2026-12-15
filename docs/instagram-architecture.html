@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Technical architecture · comment-to-dm</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#ffffff,#151617); --foreground: light-dark(#232522,#eeeeef);
+  --border: light-dark(#dce0da,#424448); --radius: 9px;
+  --chart-1: light-dark(#385ded,#90a8ff); --chart-2: light-dark(#008978,#40cabb);
+  --chart-3: light-dark(#c36414,#ffc371); --chart-4: light-dark(#8850bf,#bc92f7);
+  --chart-5: light-dark(#cc325f,#ff8faf);
+  --font-sans: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --font-mono: ui-monospace,monospace;
+}
+body { max-width:900px; margin:auto; padding:clamp(12px,3vw,36px); color:var(--foreground); background:var(--background); font:14px var(--font-sans); }
+header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:24px; }
+h1 { margin:0; font-size:23px; letter-spacing:-.7px; }
+header a { color:inherit; text-underline-offset:3px; }
+.form-label { min-width:0; display:grid; gap:6px; font-size:13px; font-weight:500; }
+.form-control,.form-select { width:100%; min-width:0; color:inherit; background:var(--background); padding:9px; font:14px var(--font-sans); border:1px solid var(--border); border-radius:var(--radius); }
+.nav-pills { display:flex; flex-wrap:wrap; gap:6px; border-bottom:1px solid var(--border); padding-bottom:10px; }
+.nav-link { appearance:none; border:0; background:none; color:inherit; padding:10px 13px; border-radius:var(--radius); font:500 13px var(--font-sans); cursor:pointer; }
+.nav-link.active { background:var(--faint); font-weight:650; }
+@media(max-width:540px){ .nav-pills { display:grid; grid-template-columns:1fr 1fr; } }
+@media(pointer:coarse){ .form-check,.form-select,.form-control,.nav-link { min-height:44px; } input,select {font-size:16px} }
+</style>
+<style>
+#ctdm{--fg:var(--foreground);--bg:var(--background);--faint:color-mix(in srgb,var(--fg) 4%,var(--bg));--soft:color-mix(in srgb,var(--fg) 73%,var(--bg));--stroke:color-mix(in srgb,var(--fg) 24%,var(--bg));--edge:color-mix(in srgb,var(--fg) 54%,var(--bg));--c1:var(--viz-series-1,var(--chart-1));--c2:var(--viz-series-2,var(--chart-2));--c3:var(--viz-series-3,var(--chart-3));--c4:var(--viz-series-4,var(--chart-4));--code:var(--font-mono,ui-monospace,monospace);color:var(--fg);container-type:inline-size;font:13px/1.4 var(--font-sans,system-ui,sans-serif);--r:var(--radius,10px)}
+#ctdm *{box-sizing:border-box}
+#ctdm [hidden]{display:none!important}
+#ctdm .blue{--c:var(--c1)}
+#ctdm .teal{--c:var(--c2)}
+#ctdm .orange{--c:var(--c3)}
+#ctdm .purple{--c:var(--c4)}
+#ctdm .neutral{--c:var(--edge)}
+#ctdm :is(.teal,.blue,.orange,.purple,.neutral){--pen:color-mix(in srgb,var(--c) 68%,var(--fg));--wash:color-mix(in srgb,var(--c) 7%,var(--bg));--outline:color-mix(in srgb,var(--c) 43%,var(--bg))}
+#ctdm .view{margin-top:18px}
+#ctdm .ico{display:inline-block;vertical-align:middle;flex:none;width:18px;height:18px;fill:none;stroke:var(--pen,var(--fg));stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+#ctdm h2,#ctdm h3,#ctdm p,#ctdm dl{margin:0}
+#ctdm h2{font-size:14px;line-height:1.35;font-weight:610;letter-spacing:-.2px}
+#ctdm h3{font-size:13px;font-weight:590;line-height:1.4}
+#ctdm code{background:none;padding:0;font:12px/1.45 var(--code);color:inherit;overflow-wrap:anywhere;white-space:normal}
+#ctdm .dim{color:var(--soft);font-size:12px}
+#ctdm .trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#ctdm .source{border:1px solid var(--stroke);border-radius:var(--r);text-align:center;padding:13px 5px;background:var(--faint)}
+#ctdm .source h3{display:flex;align-items:center;justify-content:center;gap:7px}
+#ctdm .source .dim{margin-top:4px}
+#ctdm .source.opt{border-style:dashed}
+#ctdm .dc{display:flex;align-items:center;justify-content:center;height:34px;color:var(--edge)}
+#ctdm .dc svg{width:12px;height:100%;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.35}
+#ctdm .dc em{font:11px var(--code);margin-left:9px;color:var(--soft)}
+#ctdm .boundary{border:1px solid var(--outline);border-radius:var(--r);background:var(--wash);padding:14px 16px 16px}
+#ctdm .band{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-bottom:12px}
+#ctdm .band h2{display:flex;align-items:center;gap:8px}
+#ctdm .band code{color:var(--soft);font-size:11.5px}
+#ctdm .ingress{margin:0 -12px;gap:0;text-align:center}
+#ctdm .lane{min-width:0;padding:1px 6px}
+#ctdm .lane+.lane{border-left:1px solid var(--outline)}
+#ctdm .lane code{color:var(--pen);font-weight:550}
+#ctdm .lane .dim{margin-top:3px}
+#ctdm .bind{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--soft);font-size:12px}
+#ctdm .bind .dc{height:42px}
+#ctdm .bind code{font-size:11.5px}
+#ctdm .group{display:grid;grid-template-columns:minmax(0,1.22fr) 56px minmax(0,1fr);row-gap:9px}
+#ctdm .group .label{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--pen);display:flex;align-items:center;gap:6px}
+#ctdm .group .label .ico{width:15px;height:15px}
+#ctdm .node{padding:10px 12px;border:1px solid var(--outline);border-radius:calc(var(--r)*.75);background:var(--bg);display:flex;flex-direction:column;justify-content:center;min-width:0;gap:3px}
+#ctdm .node code{color:var(--pen);font-weight:550}
+#ctdm .node h3{font-size:12.5px;display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px}
+#ctdm .node h3 span{font-size:11px;font-weight:450;color:var(--soft)}
+#ctdm .node .dim{line-height:1.45}
+#ctdm .xlink{display:flex;align-items:center;justify-content:center}
+#ctdm .xlink svg{display:block;width:78%;height:14px;stroke:var(--pen);fill:none;stroke-width:1.25;stroke-linejoin:round}
+#ctdm .group .step{position:relative;margin-bottom:10px}
+#ctdm .group .step:after{content:"";position:absolute;left:50%;top:100%;height:19px;width:1.2px;background:var(--pen)}
+#ctdm .group .step:before{content:"";position:absolute;left:calc(50% - 3px);top:calc(100% + 9px);width:6px;height:6px;border-right:1.3px solid var(--pen);border-bottom:1.3px solid var(--pen);transform:rotate(45deg)}
+#ctdm .group .before-gap{margin-bottom:10px}
+#ctdm .dbnode{background:var(--wash);border-color:var(--outline)}
+#ctdm .api-call{width:55%;display:flex;justify-content:center;align-items:center;gap:7px;color:var(--soft)}
+#ctdm .api-call .dc{height:38px}
+#ctdm .api-call code{font-size:11px}
+#ctdm .graph{border:1px solid var(--stroke);border-radius:var(--r);padding:13px 16px;background:var(--faint)}
+#ctdm .graph .band{margin-bottom:10px}
+#ctdm .graph .trio{gap:0;margin:0 -10px}
+#ctdm .graph .lane{padding:0 10px;text-align:center}
+#ctdm .graph .lane+.lane{border-color:var(--stroke)}
+#ctdm .graph .lane div{font-size:11.5px;margin-bottom:2px}
+#ctdm .graph .lane code{font-size:11.3px;color:var(--fg);font-weight:500}
+#ctdm .rail{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:var(--soft);font-size:12px;margin-top:12px}
+#ctdm .rail code{font-size:11.5px}
+#ctdm .rail .ico{height:15px;width:15px}
+#ctdm .seq-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#ctdm .seq-controls label{min-width:0}
+#ctdm .trace-key{font:12px/1.65 var(--code);color:var(--soft)}
+#ctdm .actors{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}
+#ctdm .actor{background:var(--wash);border:1px solid var(--outline);text-align:center;padding:8px 2px;border-radius:calc(var(--r)*.75);font-weight:580;font-size:12px}
+#ctdm .sequence{position:relative;isolation:isolate;padding:6px 0}
+#ctdm .lines{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;position:absolute;inset:0;z-index:-1}
+#ctdm .lines span{justify-self:center;border-left:1px dashed var(--stroke)}
+#ctdm .msg{position:relative;min-height:35px;padding:4px 0 11px;text-align:center;font:11.5px/1.35 var(--code)}
+#ctdm .msg .mtext{position:relative;background:var(--bg);padding:0 5px;box-decoration-break:clone;-webkit-box-decoration-break:clone;display:inline;overflow-wrap:anywhere}
+#ctdm .msg .aline{position:absolute;bottom:6px;left:var(--start);width:var(--length);height:10px;color:var(--pen)}
+#ctdm .aline svg{width:100%;height:100%;display:block;overflow:visible;stroke:currentColor;fill:none;stroke-width:1.3}
+#ctdm .msg.return .aline line{stroke-dasharray:4 3}
+#ctdm .msg.reverse .aline{transform:scaleX(-1)}
+#ctdm .msg .labelbox{position:relative;width:max-content;max-width:min(100%,var(--maxlabel));left:var(--center);transform:translateX(-50%)}
+#ctdm .divider{margin:6px auto;padding:5px 10px;background:var(--wash);border-block:1px solid var(--outline);font-weight:520;font-size:12px;text-align:center}
+#ctdm .outcome{margin-top:12px;padding:12px 14px;background:var(--wash);border-left:3px solid var(--pen);border-radius:0 6px 6px 0;font-size:12.5px}
+#ctdm .schema{display:grid;grid-template-columns:minmax(0,1fr) 66px minmax(0,1fr);align-items:start;margin:14px 0}
+#ctdm .entity{border:1px solid var(--outline);border-radius:var(--r);overflow:hidden}
+#ctdm .entity h3{display:flex;align-items:center;gap:7px;color:var(--pen);font-family:var(--code);padding:10px 12px;background:var(--wash)}
+#ctdm .field{display:flex;gap:8px;align-items:baseline;justify-content:space-between;border-top:1px solid var(--border);padding:7px 12px;line-height:1.4}
+#ctdm .field code{font-size:12px}
+#ctdm .field small{font:10.5px var(--code);color:var(--soft)}
+#ctdm .field b{font:600 10px var(--code);color:var(--pen)}
+#ctdm .rel{display:flex;align-items:center;gap:2px;color:var(--soft);font-size:12px;justify-content:center;margin-top:56px}
+#ctdm .rel i{border-top:1px dashed var(--edge);width:35%}
+#ctdm .example{width:100%;border-collapse:collapse;font-size:12px;margin-top:9px;text-align:left}
+#ctdm .example th{color:var(--soft);font-weight:500}
+#ctdm .example th,#ctdm .example td{padding:8px;border-bottom:1px solid var(--border)}
+#ctdm .example td:first-child{font-family:var(--code)}
+#ctdm .storage-more{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;margin:14px 0 18px}
+#ctdm .storage-more code{font-size:11.5px}
+#ctdm .jobs-flow{display:grid;grid-template-columns:minmax(0,.83fr) 30px minmax(0,1.28fr);align-items:center;max-width:620px;margin:15px auto}
+#ctdm .state{background:var(--wash);border:1px solid var(--outline);border-radius:calc(var(--r)*.8);min-height:48px;text-align:center;display:grid;align-content:center;gap:2px;padding:8px}
+#ctdm .state code{color:var(--pen);font-size:13px;font-weight:600}
+#ctdm .state .dim{font-size:11.5px}
+#ctdm .jobs-flow .dc{height:32px;grid-column:1}
+#ctdm .jobs-flow .xlink{--pen:var(--edge)}
+#ctdm .jobs-flow .state{grid-column:1;overflow-wrap:anywhere}
+#ctdm .branch{font-size:12.5px;color:var(--soft);padding:7px 0 7px 6px;overflow-wrap:anywhere}
+#ctdm .branch code{font-weight:550;color:var(--fg)}
+#ctdm .fine{font-size:12px;line-height:1.5;color:var(--soft)}
+@container(max-width:605px){
+ #ctdm .trio{gap:6px}
+ #ctdm .group{grid-template-columns:minmax(0,1.15fr) 26px minmax(0,1fr)}
+ #ctdm .boundary,#ctdm .graph{padding:11px}
+ #ctdm .ingress{margin:0 -6px}
+ #ctdm .graph .trio{grid-template-columns:1fr;row-gap:7px;margin:0}
+ #ctdm .graph .lane{border:0!important;display:flex;justify-content:space-between;gap:5px;flex-wrap:wrap;padding:0}
+ #ctdm .graph .lane div{margin:0}
+ #ctdm .source h3{flex-direction:column}
+ #ctdm .api-call{width:100%}
+ #ctdm .node{padding:8px}
+ #ctdm .schema{grid-template-columns:1fr;gap:8px}
+ #ctdm .rel{margin:0}
+ #ctdm .rel i{width:20px}
+ #ctdm .storage-more{grid-template-columns:1fr}
+ #ctdm .actors{gap:4px}
+ #ctdm .lines{gap:4px}
+ #ctdm .actor{font-size:11px;overflow-wrap:anywhere}
+ #ctdm .msg{font-size:11px}
+ #ctdm .example th,#ctdm .example td{padding:6px 3px;overflow-wrap:anywhere}
+}
+@container(max-width:450px){
+ #ctdm .source h3,#ctdm .lane code,#ctdm .source .dim,#ctdm .lane .dim{font-size:11px}
+ #ctdm .source{padding:9px 3px}
+ #ctdm .band code{font-size:11px}
+ #ctdm .group{grid-template-columns:minmax(0,1.12fr) 17px minmax(0,1fr);row-gap:7px}
+ #ctdm .group .label{font-size:10px;letter-spacing:.02em;gap:4px}
+ #ctdm .node h3,#ctdm .node code,#ctdm .node .dim{font-size:11.5px}
+ #ctdm .node{padding:7px}
+ #ctdm .view{margin-top:13px}
+ #ctdm .jobs-flow{grid-template-columns:minmax(0,1fr) 17px minmax(0,1.25fr)}
+ #ctdm .branch{font-size:11.5px}
+ #ctdm .bind{gap:7px}
+ #ctdm .bind code{font-size:10.5px}
+ #ctdm .example code{font-size:11px}
+}
+</style>
+</head>
+<body>
+<header><h1>Technical architecture</h1><a href="comment-routing.html">Routing examples →</a></header>
+<div id="ctdm">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="ct-screen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h1M8 9v11"/></symbol>
+<symbol id="ct-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="ct-webhook" viewBox="0 0 24 24"><path d="M17 6a5 5 0 1 0-8 4l-3 6M4 12a5 5 0 1 0 7 5h7M14 20a5 5 0 1 0 2-8l-4-6"/><circle cx="12" cy="6" r="1"/><circle cx="6" cy="16" r="1"/><circle cx="18" cy="17" r="1"/></symbol>
+<symbol id="ct-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 9h6v6H9zm0-7v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+<symbol id="ct-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></symbol>
+<symbol id="ct-box" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10"/></symbol>
+<symbol id="ct-ig" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.8" r=".65"/></symbol>
+<symbol id="ct-flow" viewBox="0 0 24 24"><path d="M4 8h16m-4-4 4 4-4 4m4 4H4m4-4-4 4 4 4"/></symbol>
+<marker id="ct-head" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="10" refX="7" refY="5" orient="auto-start-reverse"><path d="M1 1l6 4-6 4" fill="none" stroke="var(--edge)" stroke-width="1.3" stroke-linejoin="round"/></marker>
+</defs>
+</svg>
+<div class="nav nav-pills" role="tablist" aria-label="Technical views">
+ <button type="button" id="ct-arch-tab" class="nav-link active" role="tab" aria-selected="true" aria-controls="ct-arch">Architecture</button>
+ <button type="button" id="ct-seq-tab" class="nav-link" role="tab" aria-selected="false" aria-controls="ct-seq">Sequence</button>
+ <button type="button" id="ct-data-tab" class="nav-link" role="tab" aria-selected="false" aria-controls="ct-data">SQLite schema</button>
+ <button type="button" id="ct-jobs-tab" class="nav-link" role="tab" aria-selected="false" aria-controls="ct-jobs">Job states</button>
+</div>
+<section class="view" id="ct-arch" role="tabpanel" aria-labelledby="ct-arch-tab">
+ <div class="trio neutral">
+  <div class="source"><h3><svg class="ico"><use href="#ct-screen"/></svg>Creator dashboard</h3><div class="dim">Static assets · public/</div></div>
+  <div class="source"><h3><svg class="ico"><use href="#ct-clock"/></svg>Cron Trigger</h3><div class="dim">Every minute</div></div>
+  <div class="source opt"><h3><svg class="ico"><use href="#ct-webhook"/></svg>Meta webhook</h3><div class="dim">Optional · comments</div></div>
+ </div>
+ <div class="trio" aria-hidden="true"><div class="dc"></div><div class="dc"></div><div class="dc dashed"></div></div>
+ <div class="boundary blue">
+  <div class="band"><h2><svg class="ico"><use href="#ct-cpu"/></svg>Cloudflare Worker</h2><code>src/index.js</code></div>
+  <div class="trio ingress">
+   <div class="lane"><code>/api/*</code><div class="dim">Signed session<br>Origin check on writes</div></div>
+   <div class="lane"><code>scheduled()</code><div class="dim">Internal request<br>GET /tick</div></div>
+   <div class="lane"><code>POST /webhook</code><div class="dim">Verify raw body<br>HMAC-SHA256</div></div>
+  </div>
+ </div>
+ <div class="bind"><div class="dc"></div><code>WORKSPACE.getByName("owner").fetch(…)</code></div>
+ <div class="boundary teal">
+  <div class="band"><h2><svg class="ico"><use href="#ct-box"/></svg>Workspace · Durable Object</h2><code>src/workspace.js</code></div>
+  <div class="group">
+   <div class="label"><svg class="ico"><use href="#ct-flow"/></svg>Account logic</div><div></div>
+   <div class="label"><svg class="ico"><use href="#ct-db"/></svg>Embedded SQLite</div>
+   <div class="node"><h3>Admin API &amp; token refresh</h3><div class="dim">Connect account, save rules, read activity</div></div>
+   <div class="xlink"></div>
+   <div class="node dbnode"><h3><code>settings</code><span>PK key</span></h3><div class="dim">Owner, AES-GCM token, rate limits</div></div>
+   <div class="node step"><h3>Poll or parse webhook</h3><div class="dim">Find media ID, check keyword and eligibility</div></div>
+   <div class="xlink before-gap"></div>
+   <div class="node dbnode before-gap"><h3><code>rules</code><span>PK media</span></h3><div class="dim">Keyword, URL, reply, pagination cursor</div></div>
+   <div class="node step"><h3>Enqueue matching comment</h3><div class="dim">Save messages and schedule the next alarm</div></div>
+   <div class="xlink one before-gap"></div>
+   <div class="node dbnode before-gap"><h3><code>jobs</code><span>PK comment</span></h3><div class="dim">INSERT OR IGNORE skips duplicate IDs</div></div>
+   <div class="node"><h3><code>alarm() → deliver()</code></h3><div class="dim">One due job per alarm · DM before reply</div></div>
+   <div class="xlink"></div>
+   <div class="node dbnode"><h3><code>queue</code><span>Index on jobs(due)</span></h3><div class="dim">Earliest due time first · persist each step</div></div>
+  </div>
+ </div>
+ <div class="api-call"><div class="dc both"></div><code>HTTPS · Bearer token</code></div>
+ <div class="graph neutral">
+  <div class="band"><h2><svg class="ico"><use href="#ct-ig"/></svg>Instagram Graph API</h2><code>graph.instagram.com/v27.0</code></div>
+  <div class="trio">
+   <div class="lane"><div class="dim">Poll comments</div><code>GET /{media}/comments</code></div>
+   <div class="lane"><div class="dim">Private reply</div><code>POST /{owner}/messages</code></div>
+   <div class="lane"><div class="dim">After DM confirmation</div><code>POST /{comment}/replies</code></div>
+  </div>
+ </div>
+ <div class="rail neutral"><svg class="ico"><use href="#ct-box"/></svg>One deployment per Instagram account · One named object owns the database and alarm.</div>
+</section>
+<section class="view" id="ct-seq" role="tabpanel" aria-labelledby="ct-seq-tab" hidden>
+ <div class="seq-controls">
+  <label class="form-label">Example trace<select id="ct-scenario" class="form-select">
+    <option value="poll">Poll → DM → public reply</option>
+    <option value="hook">Webhook → DM → public reply</option>
+    <option value="duplicate">Poll after a webhook</option>
+    <option value="rate">Public reply returns 429</option>
+    <option value="timeout">DM confirmation times out</option>
+  </select></label>
+  <div class="trace-key">media = 18003 · comment = 300<br>text = “DESIGN!” · owner = 200</div>
+ </div>
+ <div class="actors">
+  <div class="actor blue">Worker</div><div class="actor teal">Workspace</div><div class="actor teal">SQLite</div><div class="actor neutral">Instagram</div>
+ </div>
+ <div id="ct-timeline" class="sequence" role="list" aria-label="Chronological request and storage operations"></div>
+ <div id="ct-final" class="outcome teal" role="status" aria-live="polite"></div>
+</section>
+<section class="view" id="ct-data" role="tabpanel" aria-labelledby="ct-data-tab" hidden>
+ <div class="band"><h2>Workspace storage</h2><code>src/store.js</code></div>
+ <div class="schema">
+  <div class="entity blue">
+   <h3><svg class="ico"><use href="#ct-db"/></svg>rules</h3>
+   <div class="field"><code>media <b>PK</b></code><small>TEXT</small></div>
+   <div class="field"><code>title, keyword</code><small>TEXT</small></div>
+   <div class="field"><code>message, url, reply</code><small>TEXT</small></div>
+   <div class="field"><code>enabled, since, sent</code><small>INTEGER</small></div>
+   <div class="field"><code>checked, attempted</code><small>INTEGER</small></div>
+   <div class="field"><code>scanStart</code><small>INTEGER</small></div>
+   <div class="field"><code>cursor, error</code><small>TEXT</small></div>
+  </div>
+  <div class="rel" aria-label="One rule to many delivery jobs">1<i></i>0..*</div>
+  <div class="entity teal">
+   <h3><svg class="ico"><use href="#ct-db"/></svg>jobs</h3>
+   <div class="field"><code>comment <b>PK</b></code><small>TEXT</small></div>
+   <div class="field"><code>media, title</code><small>TEXT</small></div>
+   <div class="field"><code>message, reply</code><small>TEXT</small></div>
+   <div class="field"><code>created, expires</code><small>INTEGER</small></div>
+   <div class="field"><code>status, error</code><small>TEXT</small></div>
+   <div class="field"><code>due, dmAt</code><small>INTEGER</small></div>
+   <div class="field"><code>tries</code><small>INTEGER DEFAULT 0</small></div>
+  </div>
+ </div>
+ <div class="fine"><code>rules.media = jobs.media</code> · Application-level relationship. No SQL foreign key. A queued job keeps its original message and link when a rule changes.</div>
+ <div class="storage-more">
+  <div class="entity purple">
+   <h3><svg class="ico"><use href="#ct-db"/></svg>settings</h3>
+   <div class="field"><code>key <b>PK</b></code><small>TEXT</small></div>
+   <div class="field"><code>value</code><small>TEXT NOT NULL</small></div>
+   <div class="field dim">JSON values include owner, encrypted token, refreshAt, pausedUntil and nextDm.</div>
+  </div>
+  <div class="entity neutral">
+   <h3>Indexes on jobs</h3>
+   <div class="field"><code>queue · (due) WHERE due IS NOT NULL</code></div>
+   <div class="field"><code>history · (created)</code></div>
+   <div class="field dim">The alarm selects the first row by due, then rowid. Activity reads the latest 50 jobs.</div>
+  </div>
+ </div>
+ <h2>Example inserts for the same commenter</h2>
+ <table class="example"><thead><tr><th>Comment ID</th><th>Media ID</th><th>Keyword</th><th>Job result</th></tr></thead>
+  <tbody><tr><td>300</td><td>18003</td><td>design</td><td>Insert · /grids</td></tr>
+  <tr><td>300</td><td>18003</td><td>design</td><td>Ignore duplicate</td></tr>
+  <tr><td>301</td><td>18001</td><td>design</td><td>Insert · /typography</td></tr></tbody>
+ </table>
+ <div class="rail">The key is the comment ID. The same person can request multiple playbooks.</div>
+</section>
+<section class="view" id="ct-jobs" role="tabpanel" aria-labelledby="ct-jobs-tab" hidden>
+ <div class="band"><h2>Delivery state machine</h2><code>src/automation.js</code></div>
+ <div class="jobs-flow">
+  <div class="state blue"><code>pending</code><span class="dim">due set · dmAt null</span></div>
+  <div class="xlink one"></div><div class="branch">Rule paused or removed → <code>cancelled</code><br>Seven-day window closed → <code>expired</code></div>
+  <div class="dc"></div>
+  <div class="state blue"><code>sending</code><span class="dim">POST /{owner}/messages</span></div>
+  <div class="xlink one"></div><div class="branch">Explicit transient rejection → <code>pending</code><br>Uncertain result → <code>unknown</code></div>
+  <div class="dc"></div>
+  <div class="state teal"><code>reply</code><span class="dim">dmAt saved · tries reset</span></div>
+  <div class="xlink one"></div><div class="branch">A confirmed DM with no public reply configured goes straight to <code>sent</code>.</div>
+  <div class="dc"></div>
+  <div class="state blue"><code>posting</code><span class="dim">POST /{comment}/replies</span></div>
+  <div class="xlink one"></div><div class="branch">Explicit transient rejection → <code>reply</code><br>Uncertain result → <code>unknown</code></div>
+  <div class="dc"></div>
+  <div class="state teal"><code>sent</code><span class="dim">due null · job complete</span></div>
+  <div></div><div class="branch">Daily cleanup removes terminal jobs older than eight days.</div>
+ </div>
+ <div class="outcome orange"><strong>Crash recovery</strong> · If an alarm finds a job still marked <code>sending</code> or <code>posting</code>, it records <code>unknown</code> for manual review. A timeout can leave the remote outcome uncertain.</div>
+ <table class="example"><thead><tr><th>Condition</th><th>Scheduler behavior</th></tr></thead><tbody>
+  <tr><td>Private DM attempts</td><td>At least five seconds apart per workspace</td></tr>
+  <tr><td>Transient rejection</td><td>Up to five retries per step, starting at 30 seconds and doubling</td></tr>
+  <tr><td>Rate limit</td><td>Pause polling and delivery for 15 minutes</td></tr>
+  <tr><td>Meta error 190</td><td>Suspend until the owner reconnects</td></tr>
+  <tr><td>Permanent error or exhausted retries</td><td><code>failed</code> · no further automatic delivery</td></tr>
+ </tbody></table>
+</section>
+<script>
+(()=>{
+ const root=document.getElementById('ctdm');
+ const id=name=>root.querySelector('#ct-'+name);
+ const list=id('timeline'), picker=id('scenario'), final=id('final');
+ const actors=['Worker','Workspace','SQLite','Instagram'];
+ const all=selector=>Array.from(root.querySelectorAll(selector));
+ for(const node of all('.dc,.xlink')){
+   const down=node.classList.contains('dc');
+   const both=node.classList.contains('both')||(!down&&!node.classList.contains('one'));
+   const style=node.classList.contains('dashed')?'stroke-dasharray="3 3"':'';
+   const pos=down?'x1="50%" y1="9%" x2="50%" y2="91%"':'x1="4%" y1="50%" x2="96%" y2="50%"';
+   node.innerHTML='<svg aria-hidden="true"><line '+pos+' '+style+(both?' marker-start="url(#ct-head)"':'')+' marker-end="url(#ct-head)"/></svg>';
+ }
+ function message(a,b,label,kind='blue',answer=false){
+   const row=document.createElement('div');
+   row.className='msg '+kind+(b<a?' reverse':'')+(answer?' return':'');
+   row.setAttribute('role','listitem');
+   row.setAttribute('aria-label',actors[a]+' to '+actors[b]+', '+label);
+   row.dataset.from=a;row.dataset.to=b;
+   row.innerHTML='<div class="labelbox"><span class="mtext"></span></div><div class="aline"><svg aria-hidden="true"><line x1="0" y1="5" x2="100%" y2="5"/><path d="M-6 1 0 5-6 9" style="transform:translateX(100%)"/></svg></div>';
+   row.querySelector('.mtext').textContent=label;
+   list.append(row);
+ }
+ function note(text,kind='teal'){
+   const line=document.createElement('div');
+   line.className='divider '+kind;line.textContent=text;line.setAttribute('role','listitem');list.append(line);
+ }
+ function geometry(){
+   const width=list.clientWidth;
+   if(!width)return;
+   const left=list.getBoundingClientRect().left;
+   const centers=all('.actor').map(a=>{const r=a.getBoundingClientRect();return r.left-left+r.width/2});
+   for(const row of all('.msg')){
+     const a=centers[row.dataset.from],b=centers[row.dataset.to];
+     const half=Math.min(width/2-4,Math.max(104,Math.abs(b-a)/2+64));
+     row.style.setProperty('--start',(Math.min(a,b)+2)+'px');
+     row.style.setProperty('--length',(Math.abs(b-a)-4)+'px');
+     row.style.setProperty('--center',Math.max(half,Math.min(width-half,(a+b)/2))+'px');
+     row.style.setProperty('--maxlabel',2*half+'px');
+   }
+ }
+ function trace(){
+   const kind=picker.value;
+   list.innerHTML='<div class="lines" aria-hidden="true"><span></span><span></span><span></span><span></span></div>';
+   final.className='outcome teal';
+   if(kind==='hook'){
+     message(3,0,'POST /webhook · comments');
+     note('Worker verifies HMAC-SHA256 over the raw request body','blue');
+     message(0,1,'Signed event forwarded');
+   }else{
+     message(0,1,'Cron → GET /tick');
+     message(1,2,'Select next active rule','teal');
+     message(1,3,'GET /18003/comments?limit=50');
+     message(3,1,'id 300 · “DESIGN!”','neutral',true);
+   }
+   message(1,2,'rules.media = 18003','teal');
+   note('Eligible · “DESIGN!” normalizes to “design” · resource /grids');
+   message(1,2,'INSERT OR IGNORE · 300','teal');
+   if(kind==='duplicate'){
+     message(2,1,'0 rows inserted','neutral',true);
+     final.textContent='A webhook already created job 300. The polling pass leaves its status unchanged and creates no additional DM.';
+     geometry();return;
+   }
+   if(kind==='hook'){
+     message(1,0,'Job stored · alarm set','teal',true);
+     message(0,3,'200 OK','neutral',true);
+   }
+   note('Durable Object alarm · select earliest due job · dmAt is null','blue');
+   message(1,2,'status = sending','teal');
+   message(1,3,'POST /200/messages · comment_id 300');
+   if(kind==='timeout'){
+     note('12-second request timeout · no confirmation','orange');
+     message(1,2,'unknown · due = NULL','orange');
+     final.className='outcome orange';
+     final.textContent='Instagram may have accepted the DM. The app stops this job for manual review and skips the public reply.';
+     geometry();return;
+   }
+   message(3,1,'200 · message_id returned','neutral',true);
+   message(1,2,'Save dmAt · status = reply','teal');
+   message(1,2,'status = posting','teal');
+   message(1,3,'POST /300/replies');
+   if(kind==='rate'){
+     message(3,1,'429 · rate limited','orange',true);
+     message(1,2,'reply · retry in 15 min','orange');
+     note('Next eligible alarm · dmAt set · skip private DM','orange');
+     message(1,2,'status = posting','teal');
+     message(1,3,'POST /300/replies');
+   }
+   message(3,1,'200 · reply ID returned','neutral',true);
+   message(1,2,'sent · due = NULL','teal');
+   final.textContent=kind==='rate'?'One private send, two public reply attempts. The first 429 also pauses polling and other deliveries for 15 minutes.':'Job 300 complete. Instagram accepted the /grids link in one DM, then accepted the public reply to comment 300.';
+   geometry();
+ }
+ const buttons=all('[role="tab"]');
+ function show(tab){
+   for(const button of buttons){
+     const current=button===tab;
+     button.setAttribute('aria-selected',String(current));
+     button.classList.toggle('active',current);
+     document.getElementById(button.getAttribute('aria-controls')).hidden=!current;
+   }
+   geometry();
+ }
+ buttons.forEach((b,i)=>{
+   b.addEventListener('click',()=>{show(b)});
+   b.addEventListener('keydown',event=>{
+     if(!['ArrowRight','ArrowLeft','Home','End'].includes(event.key))return;
+     event.preventDefault();
+     const j=event.key==='Home'?0:event.key==='End'?buttons.length-1:(i+(event.key==='ArrowLeft'?-1:1)+buttons.length)%buttons.length;
+     buttons[j].focus();buttons[j].click();
+   });
+ });
+ picker.addEventListener('change',()=>{trace()});
+ new ResizeObserver(geometry).observe(root);
+ trace();
+})();
+</script>
+</div>
+</body>
+</html>

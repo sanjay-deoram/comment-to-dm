@@ -36,8 +36,10 @@ async function submit(button, action, errorNode) {
   if (errorNode) errorNode.textContent = '';
   try { await action(); }
   catch (error) {
-    if (errorNode) errorNode.textContent = error.message;
-    else notice(error.message);
+    if (errorNode) {
+      errorNode.textContent = error.message;
+      errorNode.scrollIntoView({ block: 'nearest' });
+    } else notice(error.message);
   } finally { button.disabled = false; }
 }
 
@@ -84,7 +86,8 @@ function renderRules() {
   $('#empty p').textContent = username ? 'Choose a post, set a keyword and add the resource to send.' :
     'Use your own Instagram professional account to start automating replies.';
   $('#empty button').textContent = username ? 'New automation' : 'Connect Instagram';
-  $('#empty button').onclick = () => username ? edit() : settings();
+  $('#empty button').onclick = () => username ? browsePosts() : settings();
+  $('[data-view=library]').hidden = !username;
   $('#footnote').textContent = demo ? 'Local demo · Example posts and links only. Changes stay on this machine.' :
     count ? `Checks one post per minute in rotation. ${state.subscribed ? 'Comment webhooks are also enabled.' : ''}` : '';
   $('#list').replaceChildren();
@@ -92,7 +95,7 @@ function renderRules() {
     const item = $('#row').content.firstElementChild.cloneNode(true);
     item.dataset.media = rule.media;
     const find = selector => item.querySelector(selector);
-    cover(find('.cover'), rule.media, demo);
+    renderCover(find('.cover'), posts.get(rule.media) || rule);
     find('strong').textContent = rule.title;
     find('.resource span').textContent = rule.url.replace(/^https:\/\//, '');
     find('.keyword').textContent = rule.keyword;
@@ -117,7 +120,7 @@ function renderRules() {
       if (matchMedia('(max-width: 840px)').matches) $('.preview').scrollIntoView({ block: 'nearest' });
     };
     find('.edit').setAttribute('aria-label', `Edit ${rule.title}`);
-    find('.edit').onclick = () => edit(rule);
+    find('.edit').onclick = () => edit(rule, posts.get(rule.media));
     $('#list').append(item);
   }
   if (rules.length) {
@@ -160,108 +163,173 @@ async function load() {
   renderActivity();
 }
 
+function showView(view) {
+  for (const button of document.querySelectorAll('nav button')) {
+    const current = button.dataset.view === view;
+    $('#' + button.dataset.view).hidden = !current;
+    button.setAttribute('aria-pressed', current);
+  }
+}
+
 for (const tab of document.querySelectorAll('nav button')) {
   tab.onclick = () => {
-    for (const button of document.querySelectorAll('nav button')) {
-      $('#' + button.dataset.view).hidden = tab !== button;
-      button.setAttribute('aria-pressed', tab === button);
-    }
+    if (tab.dataset.view === 'library') return browsePosts();
+    showView(tab.dataset.view);
     submit($('#refresh'), load);
   };
 }
 $('#comment').oninput = preview;
 $('#refresh').onclick = () => submit($('#refresh'), load);
-$('#add').onclick = () => edit();
+$('#add').onclick = browsePosts;
 for (const close of document.querySelectorAll('.close')) close.onclick = () => close.closest('dialog').close();
+
+const posts = new Map();
+const search = $('#postSearch');
+const grid = $('#postGrid');
+const libraryStatus = $('#libraryStatus');
+let after;
+
+function renderCover(element, post) {
+  element.className = 'cover';
+  cover(element, post.media, state.demo);
+  if (!post.thumbnail) return;
+  const img = new Image();
+  img.alt = '';
+  img.loading = 'lazy';
+  img.referrerPolicy = 'no-referrer';
+  img.onerror = () => img.remove();
+  img.src = post.thumbnail;
+  element.append(img);
+}
+
+function describe(post) {
+  const date = new Date(post.date);
+  return Number.isFinite(date.getTime())
+    ? post.type + ' · ' + date.toLocaleDateString(undefined, { dateStyle: 'medium' })
+    : post.type + ' · ' + post.media;
+}
+
+function shortcode(url) {
+  return url?.match(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\/(?:reels?|p|tv)\/([\w-]+)/i)?.[1];
+}
+
+function renderPosts() {
+  const code = shortcode(search.value.trim());
+  const query = search.value.trim().toLowerCase();
+  const rules = new Map(state.rules.map(rule => [rule.media, rule]));
+  grid.replaceChildren();
+  for (const post of posts.values()) {
+    const match = code ? shortcode(post.link) === code
+      : [post.caption, post.title, post.link, post.media].some(value => value?.toLowerCase().includes(query));
+    if (!match) continue;
+    const rule = rules.get(post.media);
+    const card = $('#postCard').content.firstElementChild.cloneNode(true);
+    card.dataset.media = post.media;
+    renderCover(card.querySelector('.cover'), post);
+    card.querySelector('strong').textContent = post.title;
+    card.querySelector('small').textContent = describe(post);
+    card.querySelector('.post-action').textContent = rule
+      ? `Edit “${rule.keyword}”${rule.enabled ? '' : ' · Paused'}` : '+ Add automation';
+    card.onclick = () => edit(rule, post);
+    grid.append(card);
+  }
+  libraryStatus.className = '';
+  libraryStatus.textContent = grid.childElementCount ? '' : posts.size
+    ? 'No match in the posts loaded so far.' : 'No published posts found. Refresh after publishing a video.';
+}
+
+function browsePosts() {
+  showView('library');
+  search.value = '';
+  loadPosts();
+}
+
+async function loadPosts(older = false) {
+  if ($('#reloadPosts').disabled) return;
+  $('#reloadPosts').disabled = $('#more').disabled = true;
+  if (!older) {
+    posts.clear();
+    grid.replaceChildren();
+    after = null;
+    $('#more').hidden = true;
+  }
+  libraryStatus.className = '';
+  libraryStatus.textContent = older ? 'Loading older posts…' : 'Loading posts…';
+  try {
+    const page = await api('media' + (after ? '?after=' + encodeURIComponent(after) : ''));
+    for (const post of page.posts) posts.set(post.media, post);
+    after = page.next;
+    renderPosts();
+  } catch (error) {
+    libraryStatus.className = 'error';
+    libraryStatus.textContent = error.message;
+  } finally {
+    $('#more').hidden = !after;
+    $('#reloadPosts').disabled = $('#more').disabled = false;
+  }
+}
+
+search.oninput = renderPosts;
+$('#more').onclick = () => loadPosts(true);
+$('#reloadPosts').onclick = () => loadPosts();
+$('#manual').onclick = () => edit();
 
 const form = $('#editForm');
 const fields = form.elements;
-const choices = $('#choices');
 const editorError = $('#editForm .error');
-let posts, after, pickerId = 0;
+let creating;
 
-async function loadPosts() {
-  const instance = pickerId;
-  $('#more').hidden = true;
-  choices.disabled = true;
-  try {
-    const page = await api('media' + (after ? '?after=' + encodeURIComponent(after) : ''));
-    if (instance !== pickerId) return;
-    posts.push(...page.posts);
-    for (const post of page.posts) {
-      const date = post.date ? ' · ' + new Date(post.date).toLocaleDateString() : '';
-      const option = new Option(`${post.type}${date} · ${post.title}`, post.media);
-      option.disabled = state.rules.some(r => r.media === post.media);
-      choices.add(option);
-    }
-    after = page.next;
-    $('#more').hidden = !after;
-  } catch (error) {
-    if (instance === pickerId) editorError.textContent = error.message;
-  } finally { if (instance === pickerId) choices.disabled = false; }
+function updateScope() {
+  $('#recent').hidden = !creating || !fields.enabled.checked;
+  if ($('#recent').hidden) fields.includeRecent.checked = false;
+  $('#save').textContent = !creating ? 'Save changes'
+    : fields.includeRecent.checked ? 'Create and include past matches' : 'Create automation';
 }
+fields.enabled.onchange = fields.includeRecent.onchange = updateScope;
 
-function edit(rule) {
-  pickerId++;
+function edit(rule, post) {
+  creating = !rule;
   form.reset();
+  form.querySelector('.fields').scrollTop = 0;
   editorError.textContent = '';
   $('#editorTitle').textContent = rule ? 'Edit automation' : 'New automation';
-  $('#save').textContent = rule ? 'Save changes' : 'Create automation';
   $('#delete').hidden = !rule;
-  $('#picker').hidden = !!rule;
-  $('#viewPost').hidden = true;
-  $('#idField').hidden = !rule;
-  fields.media.readOnly = !!rule;
-  fields.media.required = !!rule;
-  choices.required = !rule;
-  $('#manual').textContent = 'Enter media ID';
+  $('#pickedPost').hidden = !post;
+  $('#idField').hidden = !!post;
+  fields.media.readOnly = !!(rule || post);
   for (const name of ['title', 'keyword', 'message', 'url', 'reply', 'media']) fields[name].value = rule?.[name] || '';
+  if (post) {
+    renderCover($('#pickedPost .cover'), post);
+    $('#pickedPost strong').textContent = post.title;
+    $('#pickedPost small').textContent = describe(post) + ' · ID ' + post.media;
+    $('#viewPost').hidden = !post.link?.startsWith('https://');
+    if (!$('#viewPost').hidden) $('#viewPost').href = post.link;
+    fields.media.value = post.media;
+    if (!rule) fields.title.value = post.title;
+  }
   fields.enabled.checked = rule?.enabled ?? true;
   if (!rule) {
     fields.message.value = 'Here’s the resource you asked for!';
     fields.reply.value = 'Sent! Check your DMs and message requests.';
-    choices.replaceChildren(new Option('Choose a post…', ''));
-    posts = [];
-    after = null;
-    loadPosts();
   }
+  updateScope();
   $('#editor').showModal();
 }
-choices.onchange = () => {
-  const post = posts.find(p => p.media === choices.value);
-  fields.media.value = post?.media || '';
-  fields.title.value = post?.title || '';
-  $('#viewPost').hidden = !post?.link?.startsWith('https://');
-  if (!$('#viewPost').hidden) $('#viewPost').href = post.link;
-};
-$('#more').onclick = loadPosts;
-$('#manual').onclick = () => {
-  const manual = $('#idField').hidden;
-  $('#idField').hidden = !manual;
-  fields.media.required = manual;
-  choices.required = !manual;
-  choices.parentElement.hidden = manual;
-  $('#more').hidden = manual || !after;
-  $('#viewPost').hidden = true;
-  $('#manual').textContent = manual ? 'Choose from posts' : 'Enter media ID';
-  choices.value = fields.media.value = '';
-};
-$('#editor').onclose = () => {
-  pickerId++;
-  choices.parentElement.hidden = false;
-};
 
 form.onsubmit = event => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
   data.enabled = fields.enabled.checked;
-  data.create = !fields.media.readOnly;
+  data.create = creating;
+  data.includeRecent = fields.includeRecent.checked;
   submit($('#save'), async () => {
     await api('rules', data);
     selected = data.media;
     $('#comment').value = data.keyword.trim();
     $('#editor').close();
     await load();
+    showView('rules');
+    $('.selected').scrollIntoView({ block: 'nearest' });
     notice(state.demo ? 'Saved in this demo' : 'Automation saved');
   }, editorError);
 };
@@ -271,6 +339,7 @@ $('#delete').onclick = () => {
     await api('remove', { media: fields.media.value });
     $('#editor').close();
     await load();
+    if (!$('#library').hidden) renderPosts();
     notice('Automation deleted');
   }, editorError);
 };

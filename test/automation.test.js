@@ -158,6 +158,27 @@ test('round-robin polling follows cursors through bursts and skips pre-activatio
   assert.equal(db.one('SELECT cursor FROM rules WHERE media=?', '18001').cursor, null);
 });
 
+test('recent matches expire seven days after the comment and resuming only processes new comments', async t => {
+  const { db, api, calls, advance } = setup(t);
+  const rule = { ...demoPosts[6], keyword: 'link' };
+  db.saveRule({ ...rule, create: true, includeRecent: true });
+  const before = Date.now() - 7 * DAY;
+  const old = { ...comment(rule.media), text: 'link', at: before };
+  db.enqueue(owner, old);
+  assert.equal(db.nextJob(), undefined);
+  db.enqueue(owner, { ...old, at: before + 5000 });
+  assert.equal(db.nextJob().expires, Date.now() + 5000);
+  advance(5000);
+  await deliver(db, api, owner);
+  assert.equal(db.dashboard().activity[0].status, 'expired');
+  assert.deepEqual(calls, []);
+  db.saveRule({ ...rule, enabled: false });
+  advance(60_000);
+  db.saveRule(rule);
+  db.enqueue(owner, { ...old, id: '124', at: Date.now() - 1000 });
+  assert.equal(db.nextJob(), undefined);
+});
+
 test('no public reply when left empty, queued resource is frozen at match time', async t => {
   const { db, api, calls } = setup(t);
   const rule = { ...demoPosts[0], reply: '' };

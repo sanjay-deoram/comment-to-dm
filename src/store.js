@@ -41,6 +41,8 @@ export class Store {
 
   saveRule(rule) {
     const { media, title, keyword, message, url, reply, enabled } = rule;
+    // Only a new, explicitly opted-in rule can start before its activation.
+    const since = Date.now() - (rule.create === true && enabled && rule.includeRecent === true ? 7 * DAY : 0);
     if (!enabled) this.cancel(media);
     this.sql.exec(`INSERT INTO rules (media, title, keyword, message, url, reply, enabled, since)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -48,7 +50,7 @@ export class Store {
         message=excluded.message, url=excluded.url, reply=excluded.reply, enabled=excluded.enabled,
         since=CASE WHEN enabled=0 OR keyword<>excluded.keyword THEN excluded.since ELSE since END,
         cursor=NULL, scanStart=NULL, error=NULL`,
-      media, title, keyword, message, url, reply, Number(enabled), Date.now());
+      media, title, keyword, message, url, reply, Number(enabled), since);
   }
 
   cancel(media) {

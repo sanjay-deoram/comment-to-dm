@@ -4,6 +4,9 @@ import { matches, normalize, privateMessage } from '../public/match.js';
 export function validate(rule) {
   if (!validId(rule?.media)) return 'Choose a post or enter its numeric Instagram media ID.';
   if (typeof rule.enabled !== 'boolean') return 'Choose an automation status.';
+  if (rule.includeRecent && (rule.includeRecent !== true || rule.create !== true || !rule.enabled)) {
+    return 'Recent comments can only be included when creating an active automation.';
+  }
   for (const [field, limit] of Object.entries({ title: 80, keyword: 64, message: 900, url: 1000, reply: 300 })) {
     if (typeof rule[field] !== 'string' || rule[field].length > limit) return `Invalid ${field}.`;
     rule[field] = rule[field].trim();
@@ -31,8 +34,11 @@ export const demoPosts = [
   ['Typography essentials', 'typography'], ['Building a color palette', 'color'],
   ['Layout & grids', 'grids'], ['Brand identity basics', 'branding'],
   ['Designing with motion', 'motion'], ['A guide to icons', 'icons'],
+  ['Comment “link” for my Figma starter kit', 'figma'],
+  ['Sketching a wireframe', 'wireframes'],
 ].map(([title, slug], index) => ({
   media: String(18001 + index), title, type: 'Reel', url: `https://example.com/${slug}`,
+  date: new Date(Date.UTC(2026, 11 - index, 5, 12)).toISOString(),
   keyword: 'design', message: `Here’s your playbook for “${title}”. Enjoy!`,
   reply: 'Sent! Check your DMs and message requests.', enabled: true,
 }));

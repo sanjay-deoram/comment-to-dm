@@ -119,8 +119,12 @@ export class Workspace extends DurableObject {
       if (route === 'POST /api/connect' && !this.demo) return await this.connect(body?.token);
       if (!this.demo && !owner) return fail('Connect Instagram first.');
       if (route === 'GET /api/media') {
-        if (this.demo) return json({ posts: demoPosts, next: null });
-        return json(await (await this.api()).media(owner.id, url.searchParams.get('after')));
+        const after = url.searchParams.get('after');
+        if (this.demo) {
+          return json(after ? { posts: demoPosts.slice(6), next: null }
+            : { posts: demoPosts.slice(0, 6), next: 'older' });
+        }
+        return json(await (await this.api()).media(owner.id, after));
       }
       if (route === 'POST /api/subscribe' && !this.demo && this.env.META_APP_SECRET && this.env.WEBHOOK_VERIFY_TOKEN) {
         await (await this.api()).subscribe(owner.id);

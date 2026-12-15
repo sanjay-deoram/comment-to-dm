@@ -18,7 +18,7 @@ h3 { font-size: 16px; letter-spacing: -.3px; }
 p { line-height: 1.55; color: var(--muted); }
 a { color: inherit; text-underline-offset: 3px; overflow-wrap: anywhere; }
 button, input, select, textarea { color: inherit; font: inherit; }
-button, .brand, .actions, .bar, nav, .heading, .top, .bottom, .resource, .step, .preview-heading, .hint, .check { display: flex; align-items: center; gap: 8px; }
+button, .brand, .bar, nav, .heading, .top, .bottom, .resource, .step, .preview-heading, .hint, .check { display: flex; align-items: center; gap: 8px; }
 button {
   cursor: pointer; background: none; border: 0; padding: 0; font-size: 14px; font-weight: 540;
   justify-content: center; border-radius: 9px;
@@ -58,7 +58,8 @@ main.wrap { padding: 54px 0 60px; }
 .item.selected::before { content: ""; position: absolute; left: 0; width: 3px; top: 0; bottom: 0; background: #499057; }
 .select { text-align: left; min-width: 0; padding: 16px 0; gap: 16px; justify-content: flex-start; align-self: stretch; }
 .select:active { transform: scale(.99); }
-.cover { border-radius: 9px; width: 54px; aspect-ratio: 64/76; overflow: hidden; flex: none; display: grid; place-items: center; color: #20221e; }
+.cover { position: relative; border-radius: 9px; width: 54px; aspect-ratio: 64/76; overflow: hidden; flex: none; display: grid; place-items: center; color: #20221e; }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cover > svg { width: 100%; display: block; }
 .cover circle { mix-blend-mode: multiply; }
 .cover i, .cover i svg { width: 26px; height: 26px; }
@@ -81,6 +82,22 @@ main.wrap { padding: 54px 0 60px; }
 .switch[aria-checked=true] span { transform: translateX(15px); }
 #footnote, .hint, small { color: var(--muted); font-size: 12px; font-weight: 400; }
 #footnote { margin: 18px 3px; }
+#library .heading { margin-bottom: 9px; }
+.library-tools { display: flex; gap: 12px; align-items: center; margin: 22px 0; }
+.library-tools #postSearch { margin: 0; flex: 1; min-width: 0; max-width: 480px; padding-block: 9px; }
+#libraryStatus:not(:empty) { margin: 18px 0; }
+#postGrid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(320px,100%),1fr)); }
+.post-card, #pickedPost { justify-content: flex-start; text-align: left; gap: 16px; min-width: 0; }
+.post-card { padding: 14px; min-height: 152px; }
+.post-card .cover { width: 92px; aspect-ratio: 3/4; }
+.post-info { display: flex; flex-direction: column; gap: 7px; min-width: 0; align-items: flex-start; }
+.post-info strong { font-size: 15px; font-weight: 600; letter-spacing: -.2px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.post-action { font-size: 13px; font-weight: 560; color: #317744; margin-top: 7px; overflow-wrap: anywhere; }
+#more { margin: 24px auto 0; }
+#pickedPost { display: flex; align-items: center; }
+#viewPost { font-size: 12px; color: var(--muted); }
+#recent { padding: 13px; border-radius: 10px; background: #f5f6f3; }
+#recent p { font-size: 12px; margin: 5px 0 0 25px; }
 .preview { padding: 25px; position: sticky; top: 20px; }
 .preview-heading { gap: 10px; }
 .preview-heading i, .preview-heading svg { width: 21px; height: 21px; }
@@ -126,12 +143,10 @@ label { display: block; min-width: 0; }
 input:not([type=checkbox]), select, textarea { background: white; display: block; width: 100%; padding: 11px 12px; border: 1px solid #d8dad5; border-radius: 9px; margin-top: 7px; font-size: 14px; font-weight: 400; box-shadow: 0 1px 3px #151b1806; line-height: 1.45; }
 input:read-only { color: var(--muted); }
 textarea { resize: vertical; }
-input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: #317744; }
+input[type=checkbox] { flex: none; width: 17px; height: 17px; margin: 0; accent-color: #317744; }
 .pair { display: grid; grid-template-columns: 1.6fr 1fr; gap: 15px; }
-.optional, .help, .actions button, .actions a { font-size: 12px; color: var(--muted); font-weight: 400; }
+.optional, .help { font-size: 12px; color: var(--muted); font-weight: 400; }
 .help { margin-top: -12px; }
-.actions { margin-top: 10px; flex-wrap: wrap; gap: 15px; }
-.actions button { text-decoration: underline; text-underline-offset: 2px; }
 .error, #warning { color: #a33121; font-size: 13px; }
 #warning { background: #fff1e9; padding: 15px; border-radius: 9px; margin-bottom: 18px; }
 #toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; background: #222321; color: white; padding: 13px 20px; font-size: 14px; border-radius: 12px; }
@@ -139,7 +154,7 @@ input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: #3177
   .primary:hover { background: #3e413a; }
   .outline:hover, .icon:hover, #account:hover, nav button:hover { background: #eeefec; color: #171816; }
   .item:not(.selected):has(.select:hover) { background: #fafbf9; }
-  .actions button:hover { color: #111; }
+  .post-card:hover { border-color: #92b498; background: #f8fcf5; }
 }
 @media (max-width: 1000px) {
   .grid { grid-template-columns: minmax(0,1fr) 82px 45px 33px; gap: 8px; padding: 0 13px; }
@@ -148,13 +163,15 @@ input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: #3177
   .columns { gap: 16px; }
   nav { margin-left: 0; }
 }
-@media (max-width: 840px) {
-  .columns { grid-template-columns: minmax(0,1fr); }
-  .preview { position: static; }
+@media (max-width: 970px) {
   .bar { flex-wrap: wrap; gap: 10px; padding: 16px 0; }
   .brand { margin-right: auto; }
   nav { order: 3; width: 100%; }
   nav button { flex: 1; }
+}
+@media (max-width: 840px) {
+  .columns { grid-template-columns: minmax(0,1fr); }
+  .preview { position: static; }
   main.wrap { padding-top: 28px; }
   .heading { margin-bottom: 20px; gap: 10px; }
   h1 { font-size: 26px; }
@@ -162,6 +179,16 @@ input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: #3177
   input:not([type=checkbox]), textarea, select { font-size: 16px; }
 }
 @media (max-width: 560px) {
+  nav { gap: 2px; }
+  nav button { font-size: 13px; padding: 12px 3px; white-space: nowrap; flex: 1 0 auto; }
+  nav button i { display: none; }
+  .library-tools { flex-wrap: wrap; }
+  .library-tools #postSearch { flex-basis: 100%; max-width: none; }
+  .library-tools #manual { min-height: 30px; }
+  #postGrid { gap: 10px; }
+  .post-card { min-height: 124px; padding: 12px; gap: 12px; }
+  .post-card .cover { width: 74px; }
+  #save { white-space: normal; }
   .brand { font-size: 17px; gap: 6px; }
   .brand img { width: 30px; height: 30px; }
   #account span, #active, .labels { display: none; }

@@ -64,13 +64,21 @@ export function instagram(token, version) {
       return { id: profile.user_id, scopedId: profile.id, username: profile.username };
     },
     async media(id, after) {
-      const { rows, next } = await page(`${id}/media`, 'id,caption,permalink,media_product_type,timestamp', after);
+      const { rows, next } = await page(`${id}/media`,
+        'id,caption,permalink,media_type,thumbnail_url,media_url,timestamp', after);
       return {
-        posts: rows.filter(row => validId(row.id)).map(row => ({
-          media: row.id, title: row.caption?.split('\n')[0].slice(0, 80) || `Post ${row.id}`,
-          link: row.permalink, type: row.media_product_type === 'REELS' ? 'Reel' : 'Post',
-          date: row.timestamp,
-        })), next,
+        posts: rows.filter(row => validId(row.id)).map(row => {
+          const video = row.media_type === 'VIDEO';
+          const reel = /\/reels?\//.test(row.permalink);
+          const type = reel ? 'Reel' : video ? 'Video' : 'Post';
+          const caption = row.caption?.trim() || '';
+          return {
+            media: row.id, type, date: row.timestamp, link: row.permalink, caption,
+            title: caption.split('\n')[0].slice(0, 80) || `${type} ${row.id}`,
+            thumbnail: row.thumbnail_url || (video || reel ? undefined : row.media_url),
+          };
+        }),
+        next,
       };
     },
     comments: (media, after) => page(`${media}/comments`, 'id,text,timestamp,from,parent_id,hidden', after),

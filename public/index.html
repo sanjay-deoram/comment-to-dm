@@ -14,6 +14,7 @@
       <a href="/" class="brand"><img src="/mark.svg" alt="" width="35" height="35">comment-to-dm</a>
       <nav hidden>
         <button data-view="rules" aria-pressed="true"><i data-icon="flow"></i>Automations</button>
+        <button data-view="library" aria-pressed="false"><i data-icon="reel"></i>Posts &amp; Reels</button>
         <button data-view="activity" aria-pressed="false"><i data-icon="pulse"></i>Activity</button>
       </nav>
       <span id="demo" hidden>Demo mode</span>
@@ -70,6 +71,20 @@
         </div>
         <p id="footnote"></p>
       </section>
+      <section id="library" hidden>
+        <div class="heading">
+          <h1>Posts &amp; Reels</h1>
+          <button id="reloadPosts" class="outline"><i data-icon="refresh"></i>Refresh</button>
+        </div>
+        <p>Choose a published video or post to add or edit its automation.</p>
+        <div class="library-tools">
+          <input type="search" id="postSearch" aria-label="Search loaded posts" placeholder="Search loaded posts by caption, URL or ID">
+          <button id="manual" class="outline">Enter media ID</button>
+        </div>
+        <p id="libraryStatus" role="status"></p>
+        <div id="postGrid"></div>
+        <button id="more" class="outline" hidden>Load older posts</button>
+      </section>
       <section id="activity" hidden>
         <div class="heading">
           <h1>Activity</h1>
@@ -93,22 +108,33 @@
     </div>
   </template>
 
+  <template id="postCard">
+    <button class="post-card panel">
+      <span class="cover" aria-hidden="true"></span>
+      <span class="post-info">
+        <small></small>
+        <strong></strong>
+        <span class="post-action"></span>
+      </span>
+    </button>
+  </template>
+
   <dialog id="editor" aria-labelledby="editorTitle">
     <form id="editForm">
       <div class="top"><h2 id="editorTitle"></h2><button type="button" class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
       <div class="fields">
-        <div id="picker">
-          <label>Instagram post or Reel<select id="choices"><option value="">Choose a post…</option></select></label>
-          <div class="actions">
-            <button type="button" id="more" hidden>Load older posts</button>
-            <button type="button" id="manual">Enter media ID</button>
+        <div id="pickedPost" hidden>
+          <span class="cover" aria-hidden="true"></span>
+          <div class="post-info">
+            <strong></strong>
+            <small></small>
             <a id="viewPost" target="_blank" rel="noreferrer" hidden>View on Instagram ↗</a>
           </div>
         </div>
         <label id="idField">Instagram media ID<input name="media" required inputmode="numeric" pattern="[0-9]{1,30}" placeholder="Numeric ID, not the post URL"></label>
         <div class="pair">
           <label>Automation name<input name="title" required maxlength="80" placeholder="Layout & grids"></label>
-          <label>Keyword<input name="keyword" required maxlength="64" placeholder="design"></label>
+          <label>Keyword<input name="keyword" required maxlength="64" placeholder="link"></label>
         </div>
         <p class="help">Match the whole comment, ignoring case, surrounding punctuation and emoji.</p>
         <label>Resource link<input name="url" required type="url" maxlength="1000" placeholder="https://example.com/playbook"></label>
@@ -116,6 +142,10 @@
         <p class="help">The resource link goes on the next line of this DM.</p>
         <label>Public reply <span class="optional">Optional</span><textarea rows="2" name="reply" maxlength="300"></textarea></label>
         <label class="check"><input type="checkbox" name="enabled">Active for new comments</label>
+        <div id="recent" hidden>
+          <label class="check"><input type="checkbox" name="includeRecent">Also reply to matches from the past 7 days</label>
+          <p>When checked, the next scan can send DMs and any configured public replies to earlier commenters on this post.</p>
+        </div>
         <p class="error" role="alert"></p>
       </div>
       <div class="bottom">

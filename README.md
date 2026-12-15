@@ -14,6 +14,10 @@ Each creator runs a private copy for one Instagram Business or Creator account. 
 
 The Instagram media ID selects the automation. The keyword then determines whether to send. A person can request all five resources. One deployment handles multiple posts, and you can change the rules without redeploying.
 
+**Already published a video asking people to comment “link”?** Pick it in **Posts & Reels** and add the automation. You can use the same process for each new video after publishing.
+
+[System design guide](docs/system-design.md) · [Interactive architecture](docs/instagram-architecture.html) · [Five-Reel routing demo](docs/comment-routing.html). Open the HTML files locally in a browser to use the interactive controls.
+
 ![The demo with five automations using design and the preview for the typography Reel](docs/dashboard.png)
 
 ## Try it locally
@@ -25,7 +29,9 @@ npm ci
 npm run dev
 ```
 
-Open the local address Wrangler prints, usually <http://127.0.0.1:8787>. Click through the five example Reels and try `DESIGN!`, `design 🙌` and `redesign`. Use the pencil to change a link, or create an automation for the sixth example post.
+Open the local address Wrangler prints, usually <http://127.0.0.1:8787>. Click through the five example automations and try `DESIGN!`, `design 🙌` and `redesign`.
+
+To try an existing video, open **Posts & Reels** and click **Load older posts**. Choose **Comment “link” for my Figma starter kit**, enter `link` as the keyword and `https://example.com/figma` as the resource. Click **Create automation** and try `LINK!` in the preview.
 
 **The demo cannot send messages or connect an Instagram account.** Its links are placeholders. Edits stay in local Wrangler storage. A live deployment starts empty.
 
@@ -58,13 +64,16 @@ The Worker includes the dashboard, a scheduled check and a SQLite-backed Durable
 
 Meta documents Standard Access for professional accounts you manage and add to your app. App mode, permissions and review status can affect access to real commenters. Follow any live-mode or review requirements shown in your Meta dashboard. Each creator should use their own app and deployment. Serving unrelated accounts from a shared app requires [Advanced Access and review](https://developers.facebook.com/documentation/instagram-platform/overview).
 
-### 3. Add a post and test delivery
+### 3. Choose an existing or newly published video
 
-1. Choose **New automation** and select your Reel from the list. You can load older posts or enter the numeric Instagram media ID manually. The shortcode in a Reel URL is different from the numeric ID.
-2. Set a name, keyword and HTTPS link that recipients can open. Test the resource in a signed-out window first. The app appends the link to the DM. Leave the public reply blank to send only the DM.
-3. Enable the rule and save. Repeat for each video using the same keyword and a different link. The preview never sends a test message.
-4. From a second Instagram account, leave a **new** top-level comment. Check the DM or message requests, the public reply, and **Activity** in the dashboard. A comment from the connected account is ignored.
-5. Check a second Reel with the same keyword before announcing your campaign. Test with an account outside the app’s tester roles to confirm your production permissions.
+![Posts and Reels gallery with five configured videos and one ready for a new automation](docs/posts-and-reels.png)
+
+1. Open **Posts & Reels** or **New automation**. Use **Load older posts** to browse back, or **Refresh** after publishing. Search loaded posts by caption, Instagram URL or numeric media ID. If you know the media ID, **Enter media ID** also works.
+2. Click a video. The editor opens with that post selected. A video with an automation opens its existing rule for editing.
+3. Enter the keyword, such as `link`, and an HTTPS resource link. Test the link in a signed-out window first. The app appends it to the private message. Leave the public reply blank for DM-only delivery.
+4. Leave **Active for new comments** checked. By default, only comments from activation onward qualify. To include earlier requests, check **Also reply to matches from the past 7 days** when creating the rule. This can send real DMs and public replies to past commenters on that post. [Instagram’s seven-day window](https://developers.facebook.com/documentation/instagram-platform/private-replies) starts with each comment, regardless of the age of the video.
+5. Save and check the preview. From a second Instagram account, leave a new top-level comment. Check the DM or message requests, the public reply and **Activity**. The connected account’s own comments are ignored.
+6. Repeat for each video with its own resource. Test a second Reel using the same keyword and an account outside the app’s tester roles to verify routing and production permissions.
 
 **Timing.** The default schedule reads one page of comments per minute, rotating across active posts. Five quiet posts get checked about once every five minutes. Additional pages, usage limits and delivery queues can add time. [Instagram returns at most 50 comments per page](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments). For a high-volume launch, use webhooks if your app qualifies.
 
@@ -90,7 +99,7 @@ There is **no monthly contact limit in this app**, subscription to a chatbot ser
 ## Delivery and privacy
 
 - Each post has one keyword or phrase. Matching ignores case, surrounding punctuation, emoji and repeated whitespace. Extra words do not match. Choose a distinct opt-in phrase. For example, `design` matches `Design!` and skips `redesign` and `no design`.
-- Only new comments on active posts are eligible. The app skips nested replies, self-comments, missing author IDs and comments marked hidden. It uses the Instagram timestamp when available and the notification time for webhooks without a comment timestamp.
+- A new active rule can optionally include recent matches in its first scan. Resuming a paused rule or changing its keyword starts fresh. The app skips nested replies, self-comments, missing author IDs and comments marked hidden. It uses the Instagram timestamp when available and the notification time for webhooks without a comment timestamp.
 - Each distinct matching comment can trigger a reply. Replayed events for the same comment are ignored. Pausing or deleting a rule cancels queued work for that post. Requests already sent to Instagram cannot be recalled. Editing a link leaves previously queued messages unchanged.
 - A successful send means Meta accepted the request. It does not confirm that the recipient read it. The app retries explicit transient errors up to five times and pauses on rate limits. A public reply retry never repeats a confirmed DM. If Activity says **unknown**, check Instagram manually before replying.
 - The Worker stores the Instagram token encrypted with AES-GCM using `TOKEN_KEY`. The dashboard uses a signed, seven-day HttpOnly session cookie. The Worker keeps rules, counters, comment IDs, delivery state and outgoing message snapshots. It does not save commenters’ handles, their comment text or a contact list. Daily cleanup removes completed jobs older than eight days.
