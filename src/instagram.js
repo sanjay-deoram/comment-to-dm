@@ -1,0 +1,113 @@
+export const DAY = 86_400_000;
+export const validId = id => typeof id === 'string' && /^\d{1,30}$/.test(id);
+
+export class ApiError extends Error {
+  constructor(message, { retry = false, throttle = false, uncertain = false, code } = {}) {
+    super(message);
+    Object.assign(this, { retry, throttle, uncertain, code });
+  }
+}
+
+export const errorText = error => error instanceof ApiError
+  ? error.message
+  : 'Internal error. Check the Worker configuration and logs.';
+
+// Never log Graph response bodies, pagination URLs or exceptions containing a token.
+async function request(url, options) {
+  let response;
+  let data;
+  try {
+    response = await fetch(url, { ...options, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
+    data = await response.json();
+  } catch {
+    throw new ApiError('Instagram did not return a valid response.', { uncertain: true });
+  }
+  if (!response.ok || data?.error) {
+    const code = Number(data?.error?.code) || response.status;
+    const throttle = response.status === 429 || [4, 17, 32, 613, 80002, 80006].includes(code);
+    let message = 'Instagram rejected the request';
+    if (throttle) message = 'Instagram rate limit reached';
+    else if (code === 190) message = 'Reconnect your account with a fresh token';
+    else if ([10, 200].includes(code)) message = 'Check Instagram permissions and app access';
+    else if (code === 100) message = 'Check the account, post and permissions';
+    throw new ApiError(`${message} (code ${code}).`, {
+      code, throttle, retry: throttle || data?.error?.is_transient === true,
+      uncertain: response.status >= 500 && !data?.error,
+    });
+  }
+  return data;
+}
+
+export function instagram(token, version) {
+  const auth = { Authorization: `Bearer ${token}` };
+  const base = `https://graph.instagram.com/${version}/`;
+  const get = (path, params) => request(base + path + '?' + new URLSearchParams(params), { headers: auth });
+  const post = (path, body) => request(base + path, {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+
+  async function page(path, fields, after) {
+    const result = await get(path, { fields, limit: '50', ...(after && { after }) });
+    if (!Array.isArray(result?.data)) throw new ApiError('Instagram returned an invalid page.');
+    const next = result.paging?.next ? result.paging?.cursors?.after : null;
+    if (result.paging?.next && (!next || next === after)) throw new ApiError('Invalid Instagram pagination cursor.');
+    return { rows: result.data, next };
+  }
+
+  return {
+    async profile() {
+      const result = await get('me', { fields: 'id,user_id,username' });
+      const profile = result?.data?.[0] ?? result;
+      if (!validId(profile?.user_id) || !profile.username) {
+        throw new ApiError('Generate an Instagram user token for a professional account.');
+      }
+      return { id: profile.user_id, scopedId: profile.id, username: profile.username };
+    },
+    async media(id, after) {
+      const { rows, next } = await page(`${id}/media`, 'id,caption,permalink,media_product_type,timestamp', after);
+      return {
+        posts: rows.filter(row => validId(row.id)).map(row => ({
+          media: row.id, title: row.caption?.split('\n')[0].slice(0, 80) || `Post ${row.id}`,
+          link: row.permalink, type: row.media_product_type === 'REELS' ? 'Reel' : 'Post',
+          date: row.timestamp,
+        })), next,
+      };
+    },
+    comments: (media, after) => page(`${media}/comments`, 'id,text,timestamp,from,parent_id,hidden', after),
+    async dm(account, comment, text) {
+      const result = await post(`${account}/messages`, { recipient: { comment_id: comment }, message: { text } });
+      if (!result?.message_id) throw new ApiError('No private message confirmation.', { uncertain: true });
+    },
+    async reply(comment, message) {
+      const result = await post(`${comment}/replies`, { message });
+      if (!result?.id) throw new ApiError('No public reply confirmation.', { uncertain: true });
+    },
+    async subscribe(id) {
+      const result = await post(`${id}/subscribed_apps?subscribed_fields=comments`, {});
+      if (result?.success !== true) throw new ApiError('Instagram did not confirm the subscription.');
+    },
+    async refresh() {
+      const url = new URL('https://graph.instagram.com/refresh_access_token');
+      url.search = new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: token });
+      const result = await request(url, {});
+      if (!result?.access_token) throw new ApiError('Token refresh failed. Reconnect your account.');
+      return result.access_token;
+    },
+  };
+}
+
+export function* commentsFromWebhook(payload, owner) {
+  for (const event of Array.isArray(payload) ? payload : [payload]) {
+    if (event?.object !== 'instagram' || !Array.isArray(event.entry)) continue;
+    for (const entry of event.entry) {
+      if (entry?.id !== owner) continue;
+      for (const change of Array.isArray(entry.changes) ? entry.changes : [entry]) {
+        const value = change?.value;
+        if (change?.field !== 'comments' || !validId(value?.media?.id)) continue;
+        const time = Number(entry.time);
+        yield { ...value, id: value.id ?? value.comment_id, media: value.media.id,
+          at: value.timestamp ? Date.parse(value.timestamp) : time < 1e12 ? time * 1000 : time };
+      }
+    }
+  }
+}

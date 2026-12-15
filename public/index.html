@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>comment-to-dm · Instagram automations</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a href="/" class="brand"><img src="/mark.svg" alt="" width="35" height="35">comment-to-dm</a>
+      <nav hidden>
+        <button data-view="rules" aria-pressed="true"><i data-icon="flow"></i>Automations</button>
+        <button data-view="activity" aria-pressed="false"><i data-icon="pulse"></i>Activity</button>
+      </nav>
+      <span id="demo" hidden>Demo mode</span>
+      <button id="account" hidden><i data-icon="instagram"></i><span></span><i data-icon="down"></i></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <p id="loading" role="status">Loading workspace…</p>
+    <form class="panel single" id="login" hidden>
+      <img src="/mark.svg" width="48" height="48" alt="">
+      <h1>Open your workspace</h1>
+      <p>Sign in with the admin key generated during setup.</p>
+      <label>Admin key<input type="password" name="key" autocomplete="current-password" required></label>
+      <p class="error" role="alert"></p>
+      <button class="primary">Sign in</button>
+    </form>
+    <div hidden id="workspace">
+      <div id="warning" role="status" hidden></div>
+      <section id="rules">
+        <div class="heading">
+          <h1>Automations</h1><span id="active"></span>
+          <button id="add" class="primary"><i data-icon="plus"></i>New automation</button>
+        </div>
+        <div id="empty" class="panel single" hidden>
+          <i data-icon="instagram"></i>
+          <h2></h2><p></p><button class="primary"></button>
+        </div>
+        <div class="columns" hidden>
+          <section class="panel posts" aria-label="Post automations">
+            <div class="grid labels"><span>Post or Reel</span><span>Keyword</span><span>Active</span></div>
+            <div id="list"></div>
+          </section>
+          <section class="panel preview" aria-label="Test the selected automation">
+            <div class="preview-heading"><i data-icon="test"></i><h2>Test a comment</h2></div>
+            <p id="testing"></p>
+            <label for="comment">Comment</label>
+            <div class="sample">
+              <input id="comment" placeholder="Type a comment…" maxlength="200" autocomplete="off">
+              <span id="result" role="status"></span>
+            </div>
+            <div id="messages" aria-live="polite">
+              <div id="private">
+                <div class="step"><i data-icon="send"></i>Private message</div>
+                <div class="dm"><span></span><a target="_blank" rel="noreferrer"></a></div>
+              </div>
+              <div id="public">
+                <div class="step"><i data-icon="comment"></i>Public reply</div>
+                <div class="response"><strong></strong> <span></span></div>
+              </div>
+            </div>
+            <p id="no-match" hidden></p>
+            <p class="hint"><i data-icon="eye"></i>Preview only. Nothing will be sent.</p>
+          </section>
+        </div>
+        <p id="footnote"></p>
+      </section>
+      <section id="activity" hidden>
+        <div class="heading">
+          <h1>Activity</h1>
+          <button id="refresh" class="outline"><i data-icon="refresh"></i>Refresh</button>
+        </div>
+        <p id="queue"></p>
+        <div class="panel" id="history"></div>
+      </section>
+    </div>
+  </main>
+
+  <template id="row">
+    <div class="grid item">
+      <button class="select">
+        <span class="cover" aria-hidden="true"></span>
+        <span class="info"><strong></strong><span class="resource"><i data-icon="link"></i><span></span></span><small></small></span>
+      </button>
+      <span class="keyword"></span>
+      <button class="switch" role="switch"><span></span></button>
+      <button class="icon edit" title="Edit automation"><i data-icon="edit"></i></button>
+    </div>
+  </template>
+
+  <dialog id="editor" aria-labelledby="editorTitle">
+    <form id="editForm">
+      <div class="top"><h2 id="editorTitle"></h2><button type="button" class="icon close" aria-label="Close"><i data-icon="close"></i></button></div>
+      <div class="fields">
+        <div id="picker">
+          <label>Instagram post or Reel<select id="choices"><option value="">Choose a post…</option></select></label>
+          <div class="actions">
+            <button type="button" id="more" hidden>Load older posts</button>
+            <button type="button" id="manual">Enter media ID</button>
+            <a id="viewPost" target="_blank" rel="noreferrer" hidden>View on Instagram ↗</a>
+          </div>
+        </div>
+        <label id="idField">Instagram media ID<input name="media" required inputmode="numeric" pattern="[0-9]{1,30}" placeholder="Numeric ID, not the post URL"></label>
+        <div class="pair">
+          <label>Automation name<input name="title" required maxlength="80" placeholder="Layout & grids"></label>
+          <label>Keyword<input name="keyword" required maxlength="64" placeholder="design"></label>
+        </div>
+        <p class="help">Match the whole comment, ignoring case, surrounding punctuation and emoji.</p>
+        <label>Resource link<input name="url" required type="url" maxlength="1000" placeholder="https://example.com/playbook"></label>
+        <label>Private message<textarea rows="2" name="message" maxlength="900" placeholder="Here’s your playbook!"></textarea></label>
+        <p class="help">The resource link goes on the next line of this DM.</p>
+        <label>Public reply <span class="optional">Optional</span><textarea rows="2" name="reply" maxlength="300"></textarea></label>
+        <label class="check"><input type="checkbox" name="enabled">Active for new comments</label>
+        <p class="error" role="alert"></p>
+      </div>
+      <div class="bottom">
+        <button type="button" id="delete">Delete</button>
+        <button type="button" class="outline close">Cancel</button>
+        <button class="primary" id="save">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="settings" aria-labelledby="settingsTitle">
+    <div class="top"><h2 id="settingsTitle">Instagram account</h2>
+      <button class="icon close" aria-label="Close"><i data-icon="close"></i></button>
+    </div>
+    <div class="fields">
+      <div id="demoHelp" hidden>
+        <h3>Local demo</h3>
+        <p>Try the five example Reels or add your own. This workspace stays on your machine and cannot send messages.</p>
+        <p>To go live, follow the setup guide in the README. Your deployment starts with an empty workspace.</p>
+      </div>
+      <form id="connect">
+        <h3></h3>
+        <p>Use a Business or Creator account you manage. Generate a long-lived Instagram user token in the <a href="https://developers.facebook.com/apps/" target="_blank" rel="noreferrer">Meta App Dashboard ↗</a> under Instagram Login.</p>
+        <label>Instagram user token<input type="password" name="token" autocomplete="off" required placeholder="Paste token"></label>
+        <p class="error" role="alert"></p>
+        <button class="primary">Connect Instagram</button>
+      </form>
+      <div id="subscription" hidden>
+        <h3>Comment webhooks</h3>
+        <p></p><button id="subscribe" class="outline">Subscribe account</button>
+        <p class="error" role="alert"></p>
+      </div>
+      <button id="logout" class="outline">Sign out</button>
+    </div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

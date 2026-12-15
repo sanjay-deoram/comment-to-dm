@@ -1,0 +1,150 @@
+import { DurableObject } from 'cloudflare:workers';
+import { Store } from './store.js';
+import { ApiError, DAY, commentsFromWebhook, errorText, instagram, validId } from './instagram.js';
+import { seal, unseal } from './security.js';
+import { demoPosts, validate } from './rules.js';
+import { backoff, deliver, dueTime, poll } from './automation.js';
+
+const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
+const fail = (error, status = 400) => json({ error }, status);
+
+export class Workspace extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.storage = ctx.storage;
+    this.demo = env.DEMO === 'true';
+    this.db = new Store(ctx.storage.sql, this.demo);
+  }
+
+  async api() {
+    const token = await unseal(this.env.TOKEN_KEY, this.db.get('token'));
+    return instagram(token, this.env.GRAPH_VERSION);
+  }
+
+  async connect(token) {
+    if (typeof token !== 'string' || !token.trim() || token.length > 4096) return fail('Enter a long-lived Instagram token.');
+    const api = instagram(token.trim(), this.env.GRAPH_VERSION);
+    const owner = await api.profile();
+    const encrypted = await seal(this.env.TOKEN_KEY, token.trim());
+    const previous = this.db.get('owner');
+    if (previous && previous.id !== owner.id) return fail('Use a separate deployment for another Instagram account.');
+    this.db.set('owner', owner);
+    this.db.set('token', encrypted);
+    this.db.set('refreshAt', Date.now() + 2 * DAY);
+    this.db.set('refreshError', null);
+    this.db.set('authError', null);
+    await this.wake();
+    return json({ username: owner.username });
+  }
+
+  async tick(owner) {
+    const db = this.db;
+    if (!owner || this.demo) return;
+    if ((db.get('cleanupAt') || 0) < Date.now()) {
+      db.sql.exec("UPDATE jobs SET status='expired', due=NULL WHERE due IS NOT NULL AND expires<=?", Date.now());
+      db.sql.exec('DELETE FROM jobs WHERE created < ? AND due IS NULL', Date.now() - 8 * DAY);
+      db.set('cleanupAt', Date.now() + DAY);
+    }
+    await this.wake();
+    if (db.get('authError') || db.get('pausedUntil') > Date.now()) return;
+    let api = await this.api();
+    if (db.get('refreshAt') <= Date.now()) {
+      const before = db.get('token');
+      try {
+        const token = await api.refresh();
+        const encrypted = await seal(this.env.TOKEN_KEY, token);
+        if (db.get('token') !== before) return;
+        db.set('token', encrypted);
+        db.set('refreshAt', Date.now() + 30 * DAY);
+        db.set('refreshError', null);
+        api = instagram(token, this.env.GRAPH_VERSION);
+      } catch (error) {
+        if (db.get('token') !== before) return;
+        backoff(db, error);
+        db.set('refreshAt', Date.now() + DAY);
+        db.set('refreshError', errorText(error));
+      }
+    }
+    await poll(db, api, owner);
+    await this.wake();
+  }
+
+  async wake() {
+    if (this.db.get('authError')) return;
+    const alarm = await this.storage.getAlarm();
+    const job = this.db.nextJob();
+    if (!job) return;
+    const due = Math.max(Date.now(), dueTime(this.db, job));
+    if (alarm === null || alarm > due) await this.storage.setAlarm(due);
+  }
+
+  async alarm() {
+    const owner = this.db.get('owner');
+    if (!owner || this.demo) return;
+    await deliver(this.db, await this.api(), owner);
+    await this.wake();
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const db = this.db;
+    const owner = db.get('owner');
+    const route = request.method + ' ' + url.pathname;
+    try {
+      if (route === 'GET /tick') {
+        await this.tick(owner);
+        return json({ ok: true });
+      }
+      if (route === 'POST /webhook') {
+        const payload = await request.json().catch(() => null);
+        if (!payload) return fail('Invalid JSON');
+        if (owner && !this.demo) {
+          for (const comment of commentsFromWebhook(payload, owner.id)) {
+            db.set('lastEvent', Date.now());
+            db.enqueue(owner, comment);
+          }
+          await this.wake();
+        }
+        return json({ ok: true });
+      }
+      if (route === 'GET /api/state') {
+        return json({
+          demo: this.demo, username: this.demo ? 'demo.studio' : owner?.username,
+          webhooks: !!(this.env.META_APP_SECRET && this.env.WEBHOOK_VERIFY_TOKEN),
+          ...db.dashboard(),
+        });
+      }
+
+      const body = request.method === 'POST' ? await request.json().catch(() => null) : null;
+      if (route === 'POST /api/connect' && !this.demo) return await this.connect(body?.token);
+      if (!this.demo && !owner) return fail('Connect Instagram first.');
+      if (route === 'GET /api/media') {
+        if (this.demo) return json({ posts: demoPosts, next: null });
+        return json(await (await this.api()).media(owner.id, url.searchParams.get('after')));
+      }
+      if (route === 'POST /api/subscribe' && !this.demo && this.env.META_APP_SECRET && this.env.WEBHOOK_VERIFY_TOKEN) {
+        await (await this.api()).subscribe(owner.id);
+        db.set('subscribed', true);
+        return json({ ok: true });
+      }
+      if (route === 'POST /api/rules') {
+        const error = validate(body);
+        if (error) return fail(error);
+        if (body.create && db.one('SELECT media FROM rules WHERE media=?', body.media)) {
+          return fail('This post already has an automation. Edit it from the list.', 409);
+        }
+        db.saveRule(body);
+        return json({ ok: true });
+      }
+      if (route === 'POST /api/remove' && validId(body?.media)) {
+        db.cancel(body.media);
+        db.sql.exec('DELETE FROM rules WHERE media=?', body.media);
+        return json({ ok: true });
+      }
+      return fail('Not found', 404);
+    } catch (error) {
+      if (!(error instanceof ApiError)) console.error('Workspace request failed', route, error.name);
+      return fail(errorText(error), error instanceof ApiError ? 502 : 500);
+    }
+  }
+}

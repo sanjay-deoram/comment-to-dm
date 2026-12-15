@@ -1,0 +1,148 @@
+import { globSync } from 'node:fs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
+import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare';
+import { demoPosts } from '../src/rules.js';
+
+const origin = 'https://app.test';
+const bindings = {
+  ADMIN_KEY: 'a'.repeat(64), TOKEN_KEY: 'b'.repeat(64), GRAPH_VERSION: 'v27.0',
+  WEBHOOK_VERIFY_TOKEN: 'test-verify', META_APP_SECRET: 'test-signature',
+};
+const owner = { id: '100', user_id: '200', username: 'owner' };
+const token = 'test-access-token';
+
+async function setup(t, demo = false) {
+  const calls = [];
+  const comments = [];
+  let currentToken = token;
+  const sources = globSync('src/*.js').filter(path => path !== 'src/index.js');
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    modules: ['src/index.js', ...sources, 'public/match.js'].map(path => ({ type: 'ESModule', path })),
+    compatibilityDate: '2026-11-01',
+    unsafeInspectDurableObjects: true,
+    durableObjects: { WORKSPACE: { className: 'Workspace', useSQLite: true } },
+    bindings: demo ? { DEMO: 'true' } : bindings,
+    async outboundService(request) {
+      const url = new URL(request.url);
+      assert.equal(url.host, 'graph.instagram.com');
+      if (url.pathname === '/refresh_access_token') {
+        assert.equal(url.searchParams.get('grant_type'), 'ig_refresh_token');
+        assert.equal(url.searchParams.get('access_token'), currentToken);
+        currentToken = 'new-test-secret';
+        return Response.json({ access_token: currentToken });
+      }
+      assert.equal(request.headers.get('authorization'), 'Bearer ' + currentToken);
+      const body = request.method === 'POST' ? await request.json() : null;
+      calls.push({ path: url.pathname, body });
+      switch (url.pathname) {
+        case '/v27.0/me': return Response.json(owner);
+        case '/v27.0/200/media': return Response.json({ data: [{ id: '18001', caption: 'First' }] });
+        case '/v27.0/200/subscribed_apps': return Response.json({ success: true });
+        case '/v27.0/18001/comments': return Response.json({ data: comments });
+        case '/v27.0/200/messages': return Response.json({ message_id: 'abc' });
+        case '/v27.0/300/replies': return Response.json({ id: '301' });
+        default: throw new Error('Unexpected Graph request ' + url.pathname);
+      }
+    },
+  }));
+  t.after(() => mf.dispose());
+  let cookie = '';
+  const get = path => mf.dispatchFetch(origin + path, { headers: { cookie } });
+  const post = (path, data, headers) => mf.dispatchFetch(origin + path, {
+    method: 'POST', body: JSON.stringify(data), headers: { cookie, origin, 'Content-Type': 'application/json', ...headers },
+  });
+  const state = async () => (await get('/api/state')).json();
+  async function connect() {
+    const login = await post('/api/login', { key: bindings.ADMIN_KEY });
+    assert.equal(login.status, 200);
+    cookie = login.headers.get('set-cookie').split(';')[0];
+    const response = await post('/api/connect', { token });
+    assert.equal(response.status, 200, await response.text());
+    const save = await post('/api/rules', demoPosts[0]);
+    assert.equal(save.status, 200, await save.text());
+  }
+  async function sent() {
+    for (let i = 0; i < 80; i++) {
+      const result = await state();
+      if (result.activity[0]?.status === 'sent') return result;
+      await wait(50);
+    }
+    assert.fail(JSON.stringify(await state()) + JSON.stringify(calls));
+  }
+  return { mf, get, post, calls, comments, connect, state, sent };
+}
+
+test('demo runs without keys, persists edits and cannot contact Instagram', async t => {
+  const { state, post, calls } = await setup(t, true);
+  const { rules } = await state();
+  assert.equal(rules.length, 5);
+  assert.equal((await post('/api/rules', { ...rules[0], enabled: false })).status, 200);
+  assert.equal((await state()).rules[0].enabled, false);
+  assert.equal((await post('/api/connect', { token })).status, 404);
+  assert.deepEqual(calls, []);
+});
+
+test('private workspace, owner discovery, media picker and scheduled delivery', async t => {
+  const { get, post, connect, mf, comments, calls, sent } = await setup(t);
+  assert.equal((await get('/api/state')).status, 401);
+  assert.equal((await post('/api/login', { key: 'wrong' })).status, 401);
+  assert.equal((await post('/api/login', { key: bindings.ADMIN_KEY }, { origin: 'https://other.test' })).status, 403);
+  await connect();
+  const media = await (await get('/api/media')).json();
+  assert.equal(media.posts[0].media, '18001');
+  assert.equal((await post('/api/rules', { ...demoPosts[0], create: true })).status, 409);
+  comments.push({ id: '300', text: 'DESIGN!', from: { id: '400' }, timestamp: new Date().toISOString() });
+  const worker = await mf.getWorker();
+  await worker.scheduled({ cron: '* * * * *' });
+  const result = await sent();
+  assert.equal(result.rules[0].sent, 1);
+  assert.equal(JSON.stringify(result).includes(token), false);
+  assert.deepEqual(calls.slice(-2), [
+    { path: '/v27.0/200/messages', body: { recipient: { comment_id: '300' },
+      message: { text: demoPosts[0].message + '\n' + demoPosts[0].url } } },
+    { path: '/v27.0/300/replies', body: { message: demoPosts[0].reply } },
+  ]);
+  assert.equal((await get('/tick')).status, 404);
+});
+
+test('webhook handshake, raw signature, duplicate notifications and polling share one job', async t => {
+  const { get, post, connect, sent, state, mf, comments, calls } = await setup(t);
+  await connect();
+  const query = '/webhook?hub.mode=subscribe&hub.challenge=1234&hub.verify_token=';
+  assert.equal((await get(query + 'bad')).status, 403);
+  assert.equal(await (await get(query + bindings.WEBHOOK_VERIFY_TOKEN)).text(), '1234');
+  assert.equal((await post('/api/subscribe', {})).status, 200);
+  const value = { id: '300', media: { id: '18001' }, text: 'design', from: { id: '400' } };
+  const payload = { object: 'instagram', entry: [{ id: '200', time: Date.now(), changes: [{ field: 'comments', value }] }] };
+  const signature = createHmac('sha256', bindings.META_APP_SECRET).update(JSON.stringify(payload)).digest('hex');
+  const headers = { 'x-hub-signature-256': 'sha256=' + signature };
+  assert.equal((await post('/webhook', {}, headers)).status, 403);
+  assert.equal((await post('/webhook', payload)).status, 403);
+  const responses = await Promise.all([post('/webhook', payload, headers), post('/webhook', payload, headers)]);
+  assert.ok(responses.every(r => r.status === 200));
+  await sent();
+  comments.push({ ...value, timestamp: new Date().toISOString() });
+  await (await mf.getWorker()).scheduled({ cron: '* * * * *' });
+  assert.equal((await state()).activity.length, 1);
+  assert.equal(calls.filter(c => c.path.endsWith('/messages')).length, 1);
+});
+
+test('token rotation encrypts the replacement and never exposes it to the dashboard', async t => {
+  const { mf, connect, state } = await setup(t);
+  await connect();
+  const storage = await mf.unsafeGetDurableObjectStorage('', 'Workspace', { name: 'owner' });
+  const old = await storage.exec("SELECT value FROM settings WHERE key='token'");
+  assert.equal(JSON.stringify(old).includes(token), false);
+  await storage.exec("UPDATE settings SET value='0' WHERE key='refreshAt'");
+  await (await mf.getWorker()).scheduled({ cron: '* * * * *' });
+  const current = await storage.exec("SELECT value FROM settings WHERE key='token'");
+  assert.notDeepEqual(current, old);
+  assert.equal(JSON.stringify(current).includes('new-test-secret'), false);
+  const result = await state();
+  assert.equal(result.refreshError, null);
+  assert.equal(result.rules[0].error, null);
+  assert.equal(JSON.stringify(result).includes('new-test-secret'), false);
+});
