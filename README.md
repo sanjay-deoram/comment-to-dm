@@ -59,14 +59,55 @@ If your Cloudflare account already has a Worker called `comment-to-dm`, change `
 
 ### 2. Connect Instagram
 
-The dashboard shows a setup checklist until Instagram is connected:
+Until Instagram is connected, the dashboard shows this checklist. The walkthrough below follows the same steps, with the Meta screens you'll see along the way.
 
-1. Create a Meta app at [Meta for Developers](https://developers.facebook.com/apps/creation/) with the **Manage messaging & content on Instagram** use case. When asked which business portfolio to connect, choose **I don’t want to connect a business portfolio yet**. You only need one for other people’s accounts or for webhooks.
-2. Under **App roles → Roles → Add People**, add your Instagram username as an **Instagram Tester**. Accept the invite at [instagram.com → Apps and websites → Tester invites](https://www.instagram.com/accounts/manage_access/). Add any second account you'll test comments from the same way.
-3. Open **Use cases → Customize → API setup with Unified login**. Older apps show **API setup with Instagram Login** instead. Skip **Configure your app**. Under **Generate access tokens**, click **Add account**, sign in to Instagram, then click **Generate token** and copy it. Unified login issues a non-expiring system-user token, which starts with `EAA`. Instagram Login tokens start with `IG`. Both work.
-4. Paste the token into the checklist and click **Connect**.
+![Connect your Instagram checklist in the dashboard](docs/images/setup-checklist.png)
 
-The token is encrypted before it's stored and renews automatically, so you only do this once. If something's wrong, such as an expired token, extra copied text or a personal account, the dashboard tells you what to fix. Connecting sends nothing, and a new workspace has no automations.
+You'll use two Instagram accounts:
+
+| Account | Role | Account type |
+| --- | --- | --- |
+| **Your creator account**, the one posting the videos | Gets connected to the dashboard and sends the DMs | Must be **Business or Creator** |
+| **A second account** for testing | Leaves test comments and receives the DM | Any type: personal, Creator or Business |
+
+#### Step 1: Create a Meta app
+
+1. Open [Meta for Developers → Create app](https://developers.facebook.com/apps/creation/).
+2. Choose the **Manage messaging & content on Instagram** use case.
+3. When asked **"Which business portfolio do you want to connect to this app?"**, choose **I don't want to connect a business portfolio yet**. You only need a verified portfolio to access other people's accounts, publish the app widely, or use webhooks. A single creator managing their own account doesn't need one.
+
+#### Step 2: Make both accounts Instagram Testers
+
+While your app is in development mode, Meta only lets it work with accounts that have a role on the app.
+
+1. In your app, go to **App roles → Roles → Add People**.
+2. Choose **Instagram Tester**, the last option under *Additional roles for this app*. Don't pick the plain *Tester* role.
+
+   ![Add people dialog listing roles, with Instagram Tester at the bottom](docs/images/meta-instagram-tester.png)
+
+3. Enter your creator account's Instagram username and click **Add**. Repeat for your second test account.
+4. Accept each invite while signed in to **that** account on the Instagram **website**. The invites don't appear in the mobile app. Go to **[instagram.com/accounts/manage_access](https://www.instagram.com/accounts/manage_access/)**, open the **Tester invites** tab and click **Accept**. If nothing is listed, wait a few minutes, refresh, and check under **App roles → Roles** that the username is spelled correctly and shows as *Pending*.
+
+#### Step 3: Generate a token
+
+1. In your app, open **Use cases**, then **Customize** next to *Manage messaging & content on Instagram*.
+2. In the left column, open **API setup with Unified login**. Older apps call it *API setup with Instagram Login*. Don't use *API setup with Facebook login*.
+
+   ![Customize use case page with the API setup options in the left column](docs/images/meta-use-case.png)
+
+3. **Skip "1. Configure your app".** It sets up a login page this project doesn't use. Leave the redirect URL empty and don't create a configuration.
+4. Open **2. Generate access tokens**, click **Add account** and sign in as your **creator** account.
+5. Click **Generate token**, approve the permissions, tick **I understand** and copy the token. Meta shows it only once. If you lose it, click **Generate token** again.
+
+   ![Unified login page: skip step 1 and use step 2, Generate access tokens](docs/images/meta-unified-login.png)
+
+Unified login issues a **system-user token** that starts with `EAA` and never expires. Older Instagram Login apps issue a token starting with `IG`, which the Worker renews automatically. Both work.
+
+#### Step 4: Connect
+
+Paste the token into the last step of the checklist and click **Connect**. Your username appears in the top right. The token is encrypted before it's stored and never shown again, and connecting sends nothing.
+
+Never paste the token into chats, issues, screenshots, the terminal or the repository.
 
 Meta documents Standard Access for professional accounts you manage and add to your app. App mode, permissions and review status can affect access to real commenters. Follow any live-mode or review requirements shown in your Meta dashboard. Each creator should use their own app and deployment. Serving unrelated accounts from a shared app requires [Advanced Access and review](https://developers.facebook.com/documentation/instagram-platform/overview).
 
@@ -85,6 +126,14 @@ Within a minute, the scheduled check connects the account and encrypts the token
 
 </details>
 
+#### What the DM looks like
+
+The DM is your **Private message**, followed by the **Resource link** on its own line. Resource link is required. Saving without one shows *"Enter a full HTTPS resource link without spaces."*
+
+To send **several links**, put the main one in **Resource link** and write the others into **Private message**. The DM is limited to about 1,000 characters. Instagram may show a preview card for a link, but that's up to Instagram. For lots of resources, a single page that lists them all, such as Notion or a link-in-bio page, keeps the DM short.
+
+![Two example DMs: one with a single resource link, one with several links in the message](docs/images/dm-preview.png)
+
 #### Run a controlled first test
 
 1. In **Posts & Reels**, select an existing video. Use a temporary keyword such as `link-test-8472` and a safe HTTPS link you control. For a private first test, clear **Public reply**. Leave **Also reply to matches from the past 7 days** off.
@@ -92,6 +141,29 @@ Within a minute, the scheduled check connects the account and encrypts the token
 3. From another Instagram account, post the temporary keyword as a **new top-level comment**. Use an account with an accepted tester role if your app is in development. The connected creator’s own comments are ignored.
 4. Allow a couple of minutes for one active video, then refresh **Activity**. Check the other account’s inbox and message requests. On a new deployment, [Cloudflare can take up to 15 minutes to activate the schedule](https://developers.cloudflare.com/workers/configuration/cron-triggers/). The preview alone cannot verify delivery.
 5. To test public confirmation, add the reply and post a fresh test comment. That reply will be public. Once satisfied, change the keyword to `link` and verify the final resource, or pause the rule. Webhooks are optional for this test.
+
+#### Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| *"Which business portfolio do you want to connect?"* when creating the app | Choose **I don't want to connect a business portfolio yet**. |
+| You can't find where to generate a token | **Use cases → Customize → API setup with Unified login** (or *Instagram Login*), then **2. Generate access tokens**. Skip step 1. |
+| Step 2 asks for the Instagram Tester role | **App roles → Roles → Add People → Instagram Tester**, then accept on the Instagram website. |
+| A tester invite doesn't show in Instagram | Use the **website**, signed in as the invited account: [instagram.com/accounts/manage_access](https://www.instagram.com/accounts/manage_access/) → **Tester invites** tab. |
+| *"Check the account, post and permissions (code 100)"* when connecting | Update to the latest version (`git pull`, then `npm run go-live`). Older versions didn't recognise Unified login tokens. |
+| *"…invalid or expired…"* | Click **Generate token** again and paste the new token. |
+| *"…isn't a Business or Creator account"* | In Instagram: Settings → Account type and tools → Switch to professional account. Then generate a new token. |
+| *"Copy only the token…"* | Paste just the token, without a label like `TOKEN=` and without quotes or spaces. |
+| The test comment gets no DM | Use a **new top-level comment**, not a reply, posted after you created the automation. It must come from a tester account (while in development mode), not from the creator account. Wait 1–2 minutes, check **Message requests**, and look at **Activity**. |
+| Real followers get no DM | Your Meta app is probably still in **development mode**. See below. |
+
+#### Going live for your real followers
+
+In development mode, DMs only reach accounts with a role on your app. That's why the test account works. When your test works:
+
+1. In the Meta app dashboard, open **App settings → Basic** and add a **Privacy policy URL**.
+2. Switch **App mode** from *Development* to **Live** at the top of the dashboard.
+3. Comment from an account **without** a role on the app to confirm it works for everyone. If Meta asks for App Review or Advanced Access for a permission, follow the prompt in your dashboard.
 
 ### 3. Choose an existing or newly published video
 
