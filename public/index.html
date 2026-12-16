@@ -135,10 +135,22 @@
                 </div>
               </div>
               <div class="reply-info">
-                <div id="public">
-                  <h3><i data-icon="reply"></i>Public reply</h3>
-                  <p class="response"></p>
-                </div>
+                <section id="public" aria-labelledby="public-title">
+                  <h3 id="public-title"><i data-icon="reply"></i>Public reply</h3>
+                  <div class="comments">
+                    <div class="comment">
+                      <span class="commenter" aria-hidden="true">C</span>
+                      <div><strong>commenttodm</strong> <small>1m</small><p class="comment-text" dir="auto"></p><span class="comment-action" aria-hidden="true">Reply</span></div>
+                      <i data-icon="heart" aria-hidden="true"></i>
+                    </div>
+                    <div class="comment reply">
+                      <span class="avatar" aria-hidden="true"></span>
+                      <div><strong class="chat-name"></strong> <small>now · Author</small><p class="response" dir="auto"></p><span class="comment-action" aria-hidden="true">Reply</span></div>
+                      <i data-icon="heart" aria-hidden="true"></i>
+                    </div>
+                    <span class="comment-action hide-replies" aria-hidden="true">Hide replies</span>
+                  </div>
+                </section>
                 <p id="hint"><i data-icon="shield"></i><span></span></p>
                 <p id="footnote"></p>
               </div>

@@ -113,7 +113,13 @@ function replayChat() {
     { opacity: 0, transform: 'translateY(8px) scale(.95)' },
     { opacity: 1, transform: 'none' },
   ], enter, replyAt);
-  if (!$('#public').hidden) play($('#public'), fade, beat, replyAt + ms('fast'));
+  if (!$('#public').hidden) {
+    play($('#public'), fade, beat, replyAt + ms('fast'));
+    play($('.comment.reply'), [
+      { opacity: 0, transform: 'translateY(6px)' },
+      { opacity: 1, transform: 'none' },
+    ], enter, replyAt + ms('fast') + beat);
+  }
 }
 
 function preview() {
@@ -135,7 +141,7 @@ function preview() {
     const now = new Date();
     $('.thread time').dateTime = now.toISOString();
     $('.thread time').textContent = now.toLocaleTimeString(undefined, { timeStyle: 'short' });
-    $('.thread blockquote').textContent = $('#comment').value;
+    $('.thread blockquote').textContent = $('.comment-text').textContent = $('#comment').value;
   }
 }
 

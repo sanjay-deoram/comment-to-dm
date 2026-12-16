@@ -89,6 +89,7 @@
   --chat-camera: #5655f5;
   --chat-link: #87c7ff;
   --chat-avatar: linear-gradient(145deg, #bd77fc, #6b52de 55%, #3e3994);
+  --chat-commenter: linear-gradient(145deg, #f2b192, #8c365d);
 
   --switch: #6268cf;
   --thumb: #fff;
@@ -302,7 +303,26 @@ small, .info small { color: var(--text-tertiary); font-size: 13px; font-weight: 
 .sample button::after, .toolbar .edit::after, #add::after { content: ""; position: absolute; inset: -6px; }
 .toolbar .edit, #add { position: relative; }
 #public h3 { color: var(--text-tertiary); font-size: 14px; font-weight: 480; letter-spacing: -.01em; }
-.response { color: var(--text-secondary); margin-top: 8px; font-size: 15px; line-height: 1.5; white-space: pre-wrap; }
+/* Public reply: an Instagram comment thread on the workspace surface. */
+.comments {
+  margin-top: 10px; padding: 14px 0 6px; border-block: 1px solid var(--divider);
+  font: 400 15px/1.36 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  letter-spacing: -.01em; font-feature-settings: normal; color: var(--text-primary);
+}
+.comment { display: flex; align-items: flex-start; gap: var(--space-3); padding-bottom: var(--space-3); }
+.comment > div { flex: 1; min-width: 0; }
+.comment strong { font-size: 13px; font-weight: 600; }
+.comment small { font-size: 13px; color: var(--text-tertiary); margin-left: 2px; }
+.comment-text, .response { color: var(--text-primary); margin: 2px 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.commenter, .comment .avatar { width: 36px; font-size: 15px; }
+.commenter { display: grid; place-items: center; flex: none; aspect-ratio: 1; border-radius: 50%; background: var(--chat-commenter); color: #fff; font-weight: 600; }
+.comment.reply { margin-left: 48px; }
+.comment.reply .avatar { width: 28px; font-size: 12px; }
+.comment-action { font-size: 13px; font-weight: 600; color: var(--text-tertiary); }
+.comment > i, .comment > i svg { width: 18px; height: 18px; flex: none; color: var(--text-tertiary); }
+.comment > i { margin-top: 10px; }
+.hide-replies { display: flex; align-items: center; gap: 14px; margin: 0 0 var(--space-2) 48px; }
+.hide-replies::before { content: ""; width: 24px; border-top: 1px solid currentColor; opacity: .6; }
 #no-match { display: grid; justify-items: start; gap: var(--space-2); min-height: 152px; align-content: start; }
 #no-match button { margin-top: var(--space-2); }
 #hint { margin-top: 20px; gap: 7px; }
@@ -639,7 +659,6 @@ input[type=checkbox] { flex: none; width: 16px; height: 16px; margin: 0; accent-
   #comment { height: 42px; }
   .sample button { width: 26px; height: 26px; margin-top: -13px; }
   #result { right: 46px; }
-  .response { font-size: 14px; }
   #library, #activity { padding: clamp(40px, 6vw, 80px) clamp(24px,4vw,64px); }
   #onboard, #empty { width: calc(100% - 48px); }
   @media (pointer: coarse) {

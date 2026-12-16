@@ -106,6 +106,7 @@ The token definitions live at the top of `public/style.css`. Keep this reference
   --chat-camera: #5655f5;
   --chat-link: #87c7ff;
   --chat-avatar: linear-gradient(145deg, #bd77fc, #6b52de 55%, #3e3994);
+  --chat-commenter: linear-gradient(145deg, #f2b192, #8c365d);
 
   --switch: #6268cf;
   --thumb: #fff;
@@ -308,6 +309,8 @@ Use a 36×22 track with a 16px thumb on phones and a 32×18 track with a 12px th
 Place the comment tester under Status, Keyword and Resource. Keep the match status inside the input. Explain mismatches and offer “Try keyword”. Explain when the automation is paused. A test never sends a message.
 
 For a match, show a dark Instagram conversation from the commenter’s perspective. Quote the actual test comment above a left-aligned incoming bubble. Use the delivery formatter for the message and link. Preserve whitespace and wrap long URLs. Use the account initial for the avatar. The header and composer are decorative. Keep the optional public reply outside the chat.
+
+Show the public reply as an Instagram comment thread on the workspace surface, between hairline dividers, in the system font Instagram uses. The test comment comes first, under the sample commenter `commenttodm` with the `--chat-commenter` avatar. The account's reply is nested 48px in with a smaller avatar and “now · Author”, then “Hide replies” below it. Don't add an `@mention`, because the API reply doesn't include one. Use theme tokens so the thread works in both themes. The hearts and Reply labels are decorative. During a replay, the nested reply rises in last.
 
 On phones, place the chat immediately below the input and bring it into view on submit. Give the chat narrow outer margins on phones and use the full reading column on tablets. Show the profile above the thread beyond 560px. At 1100px and wider, move the chat beside the automation.
 
