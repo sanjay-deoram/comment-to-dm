@@ -96,6 +96,17 @@ The token definitions live at the top of `public/style.css`. Keep this reference
   --dur-base: 200ms;
   --dur-slow: 280ms;
 
+  --chat-bg: #0b1014;
+  --chat-text: #f9fafb;
+  --chat-muted: #a2a8b0;
+  --chat-bubble: #262a2f;
+  --chat-composer: #1c2023;
+  --chat-quote: #50555d;
+  --chat-divider: rgb(255 255 255 / 0.08);
+  --chat-camera: #5655f5;
+  --chat-link: #87c7ff;
+  --chat-avatar: linear-gradient(145deg, #bd77fc, #6b52de 55%, #3e3994);
+
   --switch: #6268cf;
   --thumb: #fff;
   --field: #fff;
@@ -162,7 +173,7 @@ Never duplicate the dark values into a `prefers-color-scheme` block. Two copies 
 - **Use the accent sparingly** outside of switches, focus rings and links. Primary actions are **inverted neutral** (near-black in light, near-white in dark), as on both reference sites. Indigo is not the button color.
 - **Status colors carry meaning only.** A green dot means live or active, amber means demo or warning, and red means destructive or error. Don't use them as decoration.
 - **Tints over saturation.** Selected and highlighted states use `--accent-tint` or a `--*-tint` fill with `--*-text`. Never use a saturated fill behind body text.
-- **Workbench.** Place replies directly on the workspace surface. The dark theme uses a subtle charcoal gradient behind the document.
+- **Workbench.** Place public replies directly on the workspace surface. Use the dedicated dark chat palette inside the DM preview. The dark theme uses a subtle charcoal gradient behind the document.
 
 ---
 
@@ -219,7 +230,7 @@ Use 400 for body text, 450 for navigation, 510 for controls and row titles, 550�
 - **Grid:** everything sits on 4px, and most gaps are 8, 12, 16 or 24.
 - Start at 375px. Use 16–20px side gutters and leave room for safe areas. Below 761px, the list and the document each get a full screen. Use the same layout for touch screens up to 960px wide and 500px high in landscape.
 - Keep the three navigation tabs at the bottom on phones. Allow room for the bar, the home indicator and the toast. The account stays in the top bar.
-- On larger screens, keep a 226–296px sidebar beside the inset document. Let the automation list scroll independently. Limit the document to 816px including its padding.
+- On larger screens, keep a 226–296px sidebar beside the inset document. Let the automation list scroll independently. Limit the single-column document to 816px including its padding. Allow up to 1040px when the chat sits alongside the automation.
 - Use a bottom sheet for dialogs at 560px and below. Keep Save and Cancel visible while the fields scroll.
 
 ---
@@ -294,7 +305,13 @@ Use a 36×22 track with a 16px thumb on phones and a 32×18 track with a 12px th
 
 ### Live preview
 
-Place the comment tester under Status, Keyword and Resource. Keep the match status inside the input. Show the private message, resource link and optional public reply below it. Explain mismatches and offer “Try keyword”. Explain when the automation is paused. A test never sends a message.
+Place the comment tester under Status, Keyword and Resource. Keep the match status inside the input. Explain mismatches and offer “Try keyword”. Explain when the automation is paused. A test never sends a message.
+
+For a match, show a dark Instagram conversation from the commenter’s perspective. Quote the actual test comment above a left-aligned incoming bubble. Use the delivery formatter for the message and link. Preserve whitespace and wrap long URLs. Use the account initial for the avatar. The header and composer are decorative. Keep the optional public reply outside the chat.
+
+On phones, place the chat immediately below the input and bring it into view on submit. Give the chat narrow outer margins on phones and use the full reading column on tablets. Show the profile above the thread beyond 560px. At 1100px and wider, move the chat beside the automation.
+
+A tap or click on the test arrow replays a match. Bring the quote into the thread, show a brief typing indicator, then reveal the incoming DM and optional public reply. Keep the final layout reserved. Cancel on input or navigation. Keyboard submission and reduced motion show the result immediately.
 
 ### Dialog
 

@@ -1,5 +1,5 @@
 import { icons } from './icons.js';
-import { matches } from './match.js';
+import { matches, privateMessage } from './match.js';
 
 const $ = selector => document.querySelector(selector);
 const time = value => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : 'Never';
@@ -43,7 +43,81 @@ async function submit(button, action, errorNode) {
   } finally { button.disabled = false; }
 }
 
+function renderChat(rule) {
+  for (const name of document.querySelectorAll('.chat-name')) name.textContent = state.username;
+  for (const avatar of document.querySelectorAll('.avatar')) avatar.textContent = state.username.charAt(0).toUpperCase();
+
+  // Preserve the exact outgoing text, including line breaks and any extra links.
+  const bubble = $('.dm');
+  const message = privateMessage(rule);
+  bubble.replaceChildren();
+  let start = 0;
+  for (const match of message.matchAll(/https?:\/\/[^\s<>"']+/gi)) {
+    const url = match.index === message.length - rule.url.length ? rule.url : match[0].replace(/[.,!?:;)]+$/, '');
+    if (!URL.canParse(url)) continue;
+    const link = el('a', url);
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    bubble.append(message.slice(start, match.index), link);
+    start = match.index + url.length;
+  }
+  bubble.append(message.slice(start));
+}
+
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const replay = new Set();
+
+function stopReplay() {
+  for (const animation of replay) animation.cancel();
+  replay.clear();
+}
+
+reducedMotion.addEventListener('change', stopReplay);
+
+function replayChat() {
+  const style = getComputedStyle(document.documentElement);
+  const ms = token => parseFloat(style.getPropertyValue('--dur-' + token));
+  const ease = style.getPropertyValue('--ease-out').trim();
+  const enter = ms('slow');
+  const beat = ms('base');
+  const replyAt = enter + 2 * beat;
+
+  function play(node, frames, duration, delay = 0, easing = ease) {
+    const animation = node.animate(frames, { duration, delay, easing, fill: 'backwards' });
+    replay.add(animation);
+    animation.onfinish = () => replay.delete(animation);
+  }
+
+  // Measure after scrolling so the quote travels from the input on either layout.
+  const input = $('#comment').getBoundingClientRect();
+  const quote = $('.thread blockquote');
+  const target = quote.getBoundingClientRect();
+  const dx = input.left + 14 - target.left;
+  const dy = input.top + input.height / 2 - target.top - target.height / 2;
+  play(quote, [
+    { opacity: 0, transform: `translate(${dx}px, ${dy}px) scale(.96)` },
+    { opacity: 1, transform: 'none' },
+  ], enter);
+  const fade = [{ opacity: 0 }, { opacity: 1 }];
+  play($('.context'), fade, beat);
+  play($('.incoming .avatar'), fade, beat, enter);
+  play($('.typing'), [
+    { opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .8 }, { opacity: 0 },
+  ], 2 * beat, enter, 'linear');
+  $('.typing').querySelectorAll('span').forEach((dot, index) => {
+    play(dot, [{ transform: 'none' }, { transform: 'translateY(-4px)' }, { transform: 'none' }],
+      enter, enter + index * (beat / 4), 'ease-in-out');
+  });
+  play($('.dm'), [
+    { opacity: 0, transform: 'translateY(8px) scale(.95)' },
+    { opacity: 1, transform: 'none' },
+  ], enter, replyAt);
+  if (!$('#public').hidden) play($('#public'), fade, beat, replyAt + ms('fast'));
+}
+
 function preview() {
+  stopReplay();
   const rule = currentRule();
   if (!rule) return;
   const match = rule.enabled && matches(rule.keyword, $('#comment').value);
@@ -56,11 +130,13 @@ function preview() {
   $('#no-match p').textContent = rule.enabled
     ? `Use “${rule.keyword}” on its own to preview the reply.`
     : 'Turn on this automation to test a comment.';
-  $('.dm span').textContent = rule.message;
-  $('.dm a').textContent = rule.url.replace(/^https:\/\//, '') + ' ↗';
-  $('.dm a').href = rule.url;
-  $('#public').hidden = !rule.reply;
-  $('.response').textContent = rule.reply;
+  $('#public').hidden = !match || !rule.reply;
+  if (match) {
+    const now = new Date();
+    $('.thread time').dateTime = now.toISOString();
+    $('.thread time').textContent = now.toLocaleTimeString(undefined, { timeStyle: 'short' });
+    $('.thread blockquote').textContent = $('#comment').value;
+  }
 }
 
 function currentRule() {
@@ -86,6 +162,8 @@ function select(rule, reset = false) {
   $('#stats').textContent = rule.sent + ' DMs sent · ' + (rule.checked ? 'Checked ' + time(rule.checked) : 'First check pending');
   $('#ruleError').textContent = rule.error || '';
   if (reset) $('#comment').value = rule.keyword;
+  renderChat(rule);
+  $('.response').textContent = rule.reply;
   preview();
 }
 
@@ -199,6 +277,7 @@ async function load() {
 }
 
 function showView(view, browsing = false, record = true) {
+  stopReplay();
   const list = browsing && !!state.rules.length;
   for (const button of document.querySelectorAll('nav button')) {
     const current = button.dataset.view === view;
@@ -244,11 +323,27 @@ function restoreView(page) {
   showView(view === 'activity' ? view : 'rules', list, false);
 }
 window.addEventListener('popstate', event => restoreView(event.state));
-$('.sample').onsubmit = event => {
-  event.preventDefault();
+function runTest(animate) {
   preview();
   $('#comment').blur();
-  notice($('#messages').hidden ? $('#no-match h3').textContent : 'Keyword matched · Nothing was sent');
+  const sideBySide = matchMedia('(min-width: 1100px)').matches;
+  const chat = $('.conversation');
+  const center = !sideBySide && !$('#messages').hidden && chat.offsetHeight < innerHeight - 96;
+  chat.scrollIntoView({ block: center ? 'center' : 'nearest' });
+  if (animate && !reducedMotion.matches && !$('#messages').hidden) {
+    replayChat();
+  } else if (sideBySide) {
+    notice($('#messages').hidden ? $('#no-match h3').textContent : 'Keyword matched · Nothing was sent');
+  }
+}
+$('.sample button').onclick = event => {
+  if (!event.detail) return;
+  event.preventDefault();
+  runTest(true);
+};
+$('.sample').onsubmit = event => {
+  event.preventDefault();
+  runTest(false);
 };
 $('#comment').oninput = preview;
 $('#no-match button').onclick = () => {
