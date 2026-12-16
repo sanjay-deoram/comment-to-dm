@@ -12,7 +12,7 @@ const bindings = {
   WEBHOOK_VERIFY_TOKEN: 'test-verify', META_APP_SECRET: 'test-signature',
 };
 const owner = { id: '100', user_id: '200', username: 'owner' };
-const token = 'test-access-token';
+const token = 'IGtest-access-token';
 
 async function setup(t, demo = false) {
   const calls = [];
@@ -249,4 +249,15 @@ test('token rotation encrypts the replacement and never exposes it to the dashbo
   assert.equal(result.refreshError, null);
   assert.equal(result.rules[0].error, null);
   assert.equal(JSON.stringify(result).includes('new-test-secret'), false);
+});
+
+test('connect explains common token mistakes before calling Meta', async t => {
+  const { post, calls } = await setup(t);
+  const login = await post('/api/login', { key: bindings.ADMIN_KEY });
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const connect = async value => (await post('/api/connect', { token: value }, { cookie })).json();
+  assert.match((await connect('INSTAGRAM_ACCESS_TOKEN=IGabc')).error, /only the token/);
+  assert.match((await connect('IGQVJabc')).error, /Basic Display/);
+  assert.match((await connect('hello')).error, /start with IG/);
+  assert.deepEqual(calls, []);
 });

@@ -22,15 +22,26 @@ export class Workspace extends DurableObject {
   }
 
   async connect(token) {
-    if (typeof token !== 'string' || !token.trim() || token.length > 4096) return fail('Enter a long-lived Instagram token.');
-    const api = instagram(token.trim(), this.env.GRAPH_VERSION);
-    const owner = await api.profile();
-    const encrypted = await seal(this.env.TOKEN_KEY, token.trim());
+    if (typeof token !== 'string' || !token.trim() || token.length > 4096) return fail('Paste the token from the Meta app dashboard.');
+    token = token.trim().replace(/^["']|["']$/g, '');
+    if (/\s/.test(token) || token.includes('=')) return fail('That looks like more than the token. Copy only the token itself, without labels or spaces.');
+    if (/^IGQ/.test(token)) return fail('That is a retired Basic Display token. Generate a token under Instagram → API setup with Instagram Login.');
+    if (!/^(IG|EAA)/.test(token)) return fail('That doesn’t look like an access token. Instagram tokens start with IG, Facebook Page tokens with EAA.');
+    const api = instagram(token, this.env.GRAPH_VERSION);
+    let owner;
+    try { owner = await api.profile(); }
+    catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === 190) return fail('Meta says this token is invalid or expired. Click Generate token again and paste the new one.');
+      if ([10, 200].includes(error.code)) return fail('The token is missing permissions. Regenerate it with the permissions listed in step 3.');
+      return fail(error.message);
+    }
+    const encrypted = await seal(this.env.TOKEN_KEY, token);
     const previous = this.db.get('owner');
     if (previous && previous.id !== owner.id) return fail('Use a separate deployment for another Instagram account.');
     this.db.set('owner', owner);
     this.db.set('token', encrypted);
-    this.db.set('refreshAt', tokenKind(token.trim()) === 'facebook' ? Number.MAX_SAFE_INTEGER : Date.now() + 2 * DAY);
+    this.db.set('refreshAt', tokenKind(token) === 'facebook' ? Number.MAX_SAFE_INTEGER : Date.now() + 2 * DAY);
     this.db.set('refreshError', null);
     this.db.set('authError', null);
     await this.wake();

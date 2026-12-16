@@ -72,7 +72,7 @@ export function instagram(token, version, page = null) {
       const result = await get('me', { fields: 'id,user_id,username' });
       const profile = result?.data?.[0] ?? result;
       if (!validId(profile?.user_id) || !profile.username) {
-        throw new ApiError('Generate an Instagram user token for a professional account.');
+        throw new ApiError('This Instagram account isn’t a Business or Creator account. Switch it in Instagram → Settings → Account type, then generate a new token.');
       }
       return { id: profile.user_id, scopedId: profile.id, username: profile.username };
     },

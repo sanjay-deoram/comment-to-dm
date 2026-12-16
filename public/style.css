@@ -208,6 +208,25 @@ input[type=checkbox] { flex: none; width: 17px; height: 17px; margin: 0; accent-
   .pair { gap: 10px; }
   #demo { font-size: 12px; gap: 4px; }
 }
+#onboard { padding: 30px; display: grid; gap: 10px; max-width: 680px; margin: 20px auto; }
+#onboard h2 { font-size: 22px; }
+.checklist { list-style: none; padding: 0; margin: 10px 0 0; counter-reset: step; display: grid; }
+.checklist li { counter-increment: step; position: relative; padding: 14px 0 14px 46px; border-top: 1px solid var(--line); display: grid; gap: 5px; }
+.checklist li::before { content: counter(step); position: absolute; left: 0; top: 12px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; border: 1px solid var(--line); background: #fdfdfc; }
+.checklist li.done::before { content: '✓'; background: #1d7a46; border-color: #1d7a46; color: #fff; }
+.checklist span { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.checklist code, .advanced code { font-size: 12px; background: #f3f4f1; padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
+#quickConnect { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 8px; margin: 4px 0; }
+#quickConnect .error { grid-column: 1 / -1; margin: 0; }
+#quickConnect .error:empty { display: none; }
+.sr input { width: 100%; }
+.advanced { border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px; }
+.advanced summary { cursor: pointer; color: var(--muted); }
+@media (max-width: 560px) {
+  #onboard { padding: 20px; margin: 12px auto; }
+  .checklist li { padding-left: 40px; }
+  #quickConnect { grid-template-columns: 1fr; }
+}
 @media (prefers-reduced-motion: reduce) {
   button, .switch span { transition: none; }
   button:active, .select:active { transform: none; }

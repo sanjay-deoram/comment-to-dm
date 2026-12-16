@@ -81,7 +81,9 @@ function renderRules() {
   $('#active').hidden = !rules.length;
   $('#add').hidden = !rules.length;
   $('.columns').hidden = !rules.length;
-  $('#empty').hidden = !!rules.length;
+  $('#onboard').hidden = demo || !!username;
+  $('#quickConnect .error').textContent = state.envConnectError ? 'INSTAGRAM_ACCESS_TOKEN secret: ' + state.envConnectError : '';
+  $('#empty').hidden = !!rules.length || !$('#onboard').hidden;
   $('#empty h2').textContent = username ? 'Create your first automation' : 'Connect Instagram';
   $('#empty p').textContent = username ? 'Choose a post, set a keyword and add the resource to send.' :
     'Use your own Instagram professional account to start automating replies.';
@@ -377,6 +379,17 @@ $('#connect').onsubmit = event => {
     await load();
     notice('Instagram connected');
   }, $('#connect .error'));
+};
+$('#quickConnect').onsubmit = event => {
+  event.preventDefault();
+  submit($('#quickConnect button'), async () => {
+    const input = $('#quickConnect input');
+    const token = input.value.trim();
+    input.value = '';
+    const { username } = await api('connect', { token });
+    await load();
+    notice('Connected @' + username + '. Now pick a post to automate.');
+  }, $('#quickConnect .error'));
 };
 $('#logout').onclick = () => submit($('#logout'), async () => {
   await api('logout', {});

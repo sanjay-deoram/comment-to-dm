@@ -38,6 +38,27 @@
           <h1>Automations</h1><span id="active"></span>
           <button id="add" class="primary"><i data-icon="plus"></i>New automation</button>
         </div>
+        <section id="onboard" class="panel" hidden aria-labelledby="onboardTitle">
+          <h2 id="onboardTitle">Connect your Instagram</h2>
+          <p>About 5 minutes. You only do this once — tokens renew automatically.</p>
+          <ol class="checklist">
+            <li class="done"><strong>Dashboard deployed</strong><span>You’re signed in to your own private copy.</span></li>
+            <li><strong>Use a Business or Creator account</strong><span>In the Instagram app: Settings → Account type and tools → Switch to professional account. It’s free.</span></li>
+            <li><strong>Create a Meta app</strong><span>Open <a href="https://developers.facebook.com/apps/creation/" target="_blank" rel="noreferrer">Meta for Developers ↗</a> → Create app → choose the <em>Manage messaging &amp; content on Instagram</em> use case.</span></li>
+            <li><strong>Generate a token</strong><span>In your app: Instagram → <em>API setup with Instagram Login</em>. Under <em>Generate access tokens</em>, click Add account, sign in to Instagram, then click <em>Generate token</em> and copy it. Make sure <code>instagram_business_basic</code> and <code>instagram_business_manage_comments</code> are enabled.</span></li>
+            <li><strong>Paste it here</strong>
+              <form id="quickConnect">
+                <label class="sr">Access token<input type="password" autocomplete="off" required placeholder="Paste token (starts with IG…)"></label>
+                <button class="primary">Connect</button>
+                <p class="error" role="alert"></p>
+              </form>
+              <span>It’s encrypted before it’s stored and never shown again. Connecting sends nothing.</span>
+            </li>
+          </ol>
+          <details class="advanced"><summary>Advanced options</summary>
+            <p>A Facebook Page token (starts with EAA) from an app using Facebook Login also works — paste it above. To keep the token out of the browser entirely, run <code>npx wrangler secret put INSTAGRAM_ACCESS_TOKEN</code> in the project folder; the dashboard connects within a minute.</p>
+          </details>
+        </section>
         <div id="empty" class="panel single" hidden>
           <i data-icon="instagram"></i>
           <h2></h2><p></p><button class="primary"></button>
