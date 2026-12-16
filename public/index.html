@@ -2,26 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#08090a">
   <title>comment-to-dm · Instagram automations</title>
   <link rel="icon" href="/mark.svg">
+  <script src="/theme.js"></script>
+  <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
-<body>
-  <header>
-    <div class="wrap bar">
-      <a href="/" class="brand"><img src="/mark.svg" alt="" width="35" height="35">comment-to-dm</a>
-      <nav hidden>
-        <button data-view="rules" aria-pressed="true"><i data-icon="flow"></i>Automations</button>
-        <button data-view="library" aria-pressed="false"><i data-icon="reel"></i>Posts &amp; Reels</button>
-        <button data-view="activity" aria-pressed="false"><i data-icon="pulse"></i>Activity</button>
-      </nav>
-      <span id="demo" hidden>Demo mode</span>
-      <button id="account" hidden><i data-icon="instagram"></i><span></span><i data-icon="down"></i></button>
-    </div>
-  </header>
-  <main class="wrap">
+<body class="app">
+  <main>
     <p id="loading" role="status">Loading workspace…</p>
     <form class="panel single" id="login" method="post" action="/api/login" hidden>
       <img src="/mark.svg" width="48" height="48" alt="">
@@ -32,102 +23,136 @@
       <button class="primary">Sign in</button>
     </form>
     <div hidden id="workspace">
-      <div id="warning" role="status" hidden></div>
-      <section id="rules">
-        <div class="heading">
-          <h1>Automations</h1><span id="active"></span>
-          <button id="add" class="primary"><i data-icon="plus"></i>New automation</button>
-        </div>
-        <section id="onboard" class="panel" hidden aria-labelledby="onboardTitle">
-          <h2 id="onboardTitle">Connect your Instagram</h2>
-          <p>About 10 minutes, and you only do it once. Stuck? Follow the <a href="https://github.com/sanjay-deoram/comment-to-dm/blob/main/docs/setup-guide.md" target="_blank" rel="noreferrer">setup guide with screenshots ↗</a>.</p>
-          <ol class="checklist">
-            <li class="done"><strong>Dashboard deployed</strong><span>You’re signed in to your own private copy.</span></li>
-            <li><strong>Use a Business or Creator account</strong><span>In the Instagram app: Settings → Account type and tools → Switch to professional account. It’s free.</span></li>
-            <li><strong>Create a Meta app</strong><span>Open <a href="https://developers.facebook.com/apps/creation/" target="_blank" rel="noreferrer">Meta for Developers ↗</a> → Create app → choose the <em>Manage messaging &amp; content on Instagram</em> use case. When asked for a business portfolio, choose <em>I don’t want to connect a business portfolio yet</em>.</span></li>
-            <li><strong>Add yourself as a tester</strong><span>In your app: App roles → Roles → Add People → <em>Instagram Tester</em> → your Instagram username. Accept it on instagram.com under <a href="https://www.instagram.com/accounts/manage_access/" target="_blank" rel="noreferrer">Apps and websites → Tester invites ↗</a>. Do the same for any second account you’ll test comments from.</span></li>
-            <li><strong>Generate a token</strong><span>In your app: Use cases → Customize → <em>API setup with Unified login</em> (older apps: <em>Instagram Login</em>). Skip “Configure your app”. Open <em>Generate access tokens</em>, click Add account, sign in to Instagram, then click <em>Generate token</em> and copy it.</span></li>
-            <li><strong>Paste it here</strong>
-              <form id="quickConnect">
-                <label class="sr">Access token<input type="password" autocomplete="off" required placeholder="Paste token (starts with IG or EAA)"></label>
-                <button class="primary">Connect</button>
-                <p class="error" role="alert"></p>
-              </form>
-              <span>It’s encrypted before it’s stored and never shown again. Connecting sends nothing.</span>
-            </li>
-          </ol>
-          <details class="advanced"><summary>Advanced options</summary>
-            <p>A Facebook Page token (starts with EAA) from an app using Facebook Login also works — paste it above. To keep the token out of the browser entirely, run <code>npx wrangler secret put INSTAGRAM_ACCESS_TOKEN</code> in the project folder; the dashboard connects within a minute.</p>
-          </details>
+      <aside>
+        <a href="/" class="brand"><img src="/mark.svg" alt="" width="23" height="23">Comment to DM</a>
+        <nav aria-label="Workspace">
+          <button data-view="rules" aria-pressed="true"><i data-icon="flow"></i>Automations</button>
+          <button data-view="library" aria-pressed="false"><i data-icon="reel"></i>Posts &amp; Reels</button>
+          <button data-view="activity" aria-pressed="false"><i data-icon="pulse"></i>Activity</button>
+        </nav>
+        <section class="directory" aria-label="Automation list">
+          <div class="menu-heading">
+            <button id="allRules">Automations <span id="active"></span></button>
+            <button id="add" class="icon" aria-label="New automation" title="New automation"><i data-icon="plus"></i><span>New</span></button>
+          </div>
+          <div class="search-field">
+            <i data-icon="search"></i>
+            <input id="ruleSearch" type="search" aria-label="Search automations" placeholder="Search…" autocomplete="off">
+          </div>
+          <div id="list"></div>
+          <p id="no-results" hidden>No matching automations.</p>
         </section>
-        <div id="empty" class="panel single" hidden>
-          <i data-icon="instagram"></i>
-          <h2></h2><p></p><button class="primary"></button>
-        </div>
-        <div class="columns" hidden>
-          <section class="panel posts" aria-label="Post automations">
-            <div class="grid labels"><span>Post or Reel</span><span>Keyword</span><span>Active</span></div>
-            <div id="list"></div>
+        <button id="account"><i data-icon="instagram"></i><span></span><i data-icon="down"></i></button>
+      </aside>
+      <div id="warning" role="status" hidden></div>
+      <div class="surface">
+        <section id="rules">
+          <section id="onboard" class="panel" hidden aria-labelledby="onboardTitle">
+            <h2 id="onboardTitle">Connect your Instagram</h2>
+            <p>About 10 minutes, and you only do it once. Stuck? Follow the <a href="https://github.com/sanjay-deoram/comment-to-dm/blob/main/docs/setup-guide.md" target="_blank" rel="noreferrer">setup guide with screenshots ↗</a>.</p>
+            <ol class="checklist">
+              <li class="done"><strong>Dashboard deployed</strong><span>You’re signed in to your own private copy.</span></li>
+              <li><strong>Use a Business or Creator account</strong><span>In the Instagram app: Settings → Account type and tools → Switch to professional account. It’s free.</span></li>
+              <li><strong>Create a Meta app</strong><span>Open <a href="https://developers.facebook.com/apps/creation/" target="_blank" rel="noreferrer">Meta for Developers ↗</a> → Create app → choose the <em>Manage messaging &amp; content on Instagram</em> use case. When asked for a business portfolio, choose <em>I don’t want to connect a business portfolio yet</em>.</span></li>
+              <li><strong>Add yourself as a tester</strong><span>In your app: App roles → Roles → Add People → <em>Instagram Tester</em> → your Instagram username. Accept it on instagram.com under <a href="https://www.instagram.com/accounts/manage_access/" target="_blank" rel="noreferrer">Apps and websites → Tester invites ↗</a>. Do the same for any second account you’ll test comments from.</span></li>
+              <li><strong>Generate a token</strong><span>In your app: Use cases → Customize → <em>API setup with Unified login</em> (older apps: <em>Instagram Login</em>). Skip “Configure your app”. Open <em>Generate access tokens</em>, click Add account, sign in to Instagram, then click <em>Generate token</em> and copy it.</span></li>
+              <li><strong>Paste it here</strong>
+                <form id="quickConnect">
+                  <label class="sr">Access token<input type="password" autocomplete="off" required placeholder="Paste token (starts with IG or EAA)"></label>
+                  <button class="primary">Connect</button>
+                  <p class="error" role="alert"></p>
+                </form>
+                <span>It’s encrypted before it’s stored and never shown again. Connecting sends nothing.</span>
+              </li>
+            </ol>
+            <details class="advanced"><summary>Advanced options</summary>
+              <p>A Facebook Page token (starts with EAA) from an app using Facebook Login also works — paste it above. To keep the token out of the browser entirely, run <code>npx wrangler secret put INSTAGRAM_ACCESS_TOKEN</code> in the project folder; the dashboard connects within a minute.</p>
+            </details>
           </section>
-          <section class="panel preview" aria-label="Test the selected automation">
-            <div class="preview-heading"><i data-icon="test"></i><h2>Test a comment</h2></div>
-            <p id="testing"></p>
-            <label for="comment">Comment</label>
-            <div class="sample">
-              <input id="comment" placeholder="Type a comment…" maxlength="200" autocomplete="off">
-              <span id="result" role="status"></span>
+          <div id="empty" class="panel single" hidden>
+            <i data-icon="instagram"></i>
+            <h2></h2><p></p><button class="primary"></button>
+          </div>
+          <div id="detail" hidden>
+            <div class="toolbar">
+              <button id="back"><i data-icon="left"></i>All automations</button>
+              <div class="crumb"><i data-icon="flow"></i>Automations<i data-icon="right"></i><span></span></div>
+              <button class="outline edit"><i data-icon="edit"></i>Edit</button>
             </div>
-            <div id="messages" aria-live="polite">
-              <div id="private">
-                <div class="step"><i data-icon="send"></i>Private message</div>
-                <div class="dm"><span></span><a target="_blank" rel="noreferrer"></a></div>
-              </div>
-              <div id="public">
-                <div class="step"><i data-icon="comment"></i>Public reply</div>
-                <div class="response"><strong></strong> <span></span></div>
-              </div>
+            <div class="document">
+              <h1 id="ruleTitle"></h1>
+              <p class="byline"><i data-icon="instagram"></i><span></span></p>
+              <dl class="attrs">
+                <div><dt><i data-icon="bolt"></i>Status</dt>
+                  <dd><button class="switch" role="switch"><span></span><span id="status"></span></button></dd>
+                </div>
+                <div><dt><i data-icon="comment"></i>Keyword</dt><dd><code id="keyword"></code></dd></div>
+                <div><dt><i data-icon="link"></i>Resource</dt><dd><a id="resource" target="_blank" rel="noreferrer"></a></dd></div>
+              </dl>
+              <p id="stats" hidden></p>
+              <p id="ruleError" class="error" role="alert"></p>
+              <section class="preview" aria-labelledby="testHeading">
+                <h2 id="testHeading"><label for="comment">Test a comment</label></h2>
+                <form class="sample">
+                  <input id="comment" placeholder="Type a comment…" maxlength="200" autocomplete="off" enterkeyhint="go" aria-describedby="hint">
+                  <span id="result" role="status"></span>
+                  <button aria-label="Run test" title="Run test"><i data-icon="arrow"></i></button>
+                </form>
+                <div id="messages" aria-live="polite">
+                  <div id="private">
+                    <h3><i data-icon="send"></i>Private message</h3>
+                    <div class="dm"><span></span><a target="_blank" rel="noreferrer"></a></div>
+                  </div>
+                  <div id="public">
+                    <h3><i data-icon="reply"></i>Public reply</h3>
+                    <p class="response"></p>
+                  </div>
+                </div>
+                <div id="no-match" hidden>
+                  <h3></h3><p></p><button class="outline">Try keyword</button>
+                </div>
+                <p id="hint"><i data-icon="shield"></i><span></span></p>
+              </section>
+              <p id="footnote"></p>
             </div>
-            <p id="no-match" hidden></p>
-            <p class="hint"><i data-icon="eye"></i>Preview only. Nothing will be sent.</p>
-          </section>
-        </div>
-        <p id="footnote"></p>
-      </section>
-      <section id="library" hidden>
-        <div class="heading">
-          <h1>Posts &amp; Reels</h1>
-          <button id="reloadPosts" class="outline"><i data-icon="refresh"></i>Refresh</button>
-        </div>
-        <p>Choose a published video or post to add or edit its automation.</p>
-        <div class="library-tools">
-          <input type="search" id="postSearch" aria-label="Search loaded posts" placeholder="Search loaded posts by caption, URL or ID">
-          <button id="manual" class="outline">Enter media ID</button>
-        </div>
-        <p id="libraryStatus" role="status"></p>
-        <div id="postGrid"></div>
-        <button id="more" class="outline" hidden>Load older posts</button>
-      </section>
-      <section id="activity" hidden>
-        <div class="heading">
-          <h1>Activity</h1>
-          <button id="refresh" class="outline"><i data-icon="refresh"></i>Refresh</button>
-        </div>
-        <p id="queue"></p>
-        <div class="panel" id="history"></div>
-      </section>
+          </div>
+        </section>
+        <section id="library" hidden>
+          <div class="heading">
+            <div>
+              <h1>Posts &amp; Reels</h1>
+              <p>Choose a post or Reel to add or edit its automation.</p>
+            </div>
+            <button id="reloadPosts" class="outline"><i data-icon="refresh"></i>Refresh</button>
+          </div>
+          <div class="library-tools">
+            <div class="search-field">
+              <i data-icon="search"></i>
+              <input type="search" id="postSearch" aria-label="Search loaded posts by caption, URL or ID" placeholder="Search posts…">
+            </div>
+            <button id="manual" class="outline">Enter media ID</button>
+          </div>
+          <p id="libraryStatus" role="status"></p>
+          <div id="postGrid"></div>
+          <button id="more" class="outline" hidden>Load older posts</button>
+        </section>
+        <section id="activity" hidden>
+          <div class="heading">
+            <div><h1>Activity</h1><p id="queue"></p></div>
+            <button id="refresh" class="outline"><i data-icon="refresh"></i>Refresh</button>
+          </div>
+          <div class="panel" id="history"></div>
+        </section>
+      </div>
     </div>
   </main>
 
   <template id="row">
-    <div class="grid item">
-      <button class="select">
-        <span class="cover" aria-hidden="true"></span>
-        <span class="info"><strong></strong><span class="resource"><i data-icon="link"></i><span></span></span><small></small></span>
-      </button>
-      <span class="keyword"></span>
-      <button class="switch" role="switch"><span></span></button>
-      <button class="icon edit" title="Edit automation"><i data-icon="edit"></i></button>
-    </div>
+    <button class="select">
+      <i class="state-icon"></i>
+      <span class="info"><strong></strong><small></small></span>
+      <i data-icon="right"></i>
+    </button>
   </template>
 
   <template id="postCard">
@@ -159,7 +184,7 @@
           <label>Keyword<input name="keyword" required maxlength="64" placeholder="link"></label>
         </div>
         <p class="help">Match the whole comment, ignoring case, surrounding punctuation and emoji.</p>
-        <label>Resource link<input name="url" required type="url" maxlength="1000" placeholder="https://example.com/playbook"></label>
+        <label>Resource link<input name="url" required type="url" autocapitalize="none" spellcheck="false" maxlength="1000" placeholder="https://example.com/playbook"></label>
         <label>Private message<textarea rows="2" name="message" maxlength="900" placeholder="Here’s your playbook!"></textarea></label>
         <p class="help">The resource link goes on the next line of this DM.</p>
         <label>Public reply <span class="optional">Optional</span><textarea rows="2" name="reply" maxlength="300"></textarea></label>
