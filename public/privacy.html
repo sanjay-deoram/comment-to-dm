@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy · comment-to-dm</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="wrap policy">
+    <h1>Privacy policy</h1>
+    <p class="updated">Last updated: December 16, 2026</p>
+
+    <p>This page explains how this comment-to-dm deployment handles information. comment-to-dm is open-source software that the owner of an Instagram professional account (“the creator”, “we”) runs for their own account. When you comment a keyword on one of the creator’s posts or Reels, it sends you the resource you asked for in a private message.</p>
+
+    <h2>What we receive</h2>
+    <p>Through Meta’s official Instagram API, the app reads comments on the creator’s own posts and Reels that have an active automation. For each comment, Instagram provides the comment ID, its text, its time, and the commenter’s Instagram ID and username.</p>
+
+    <h2>What we use it for</h2>
+    <ul>
+      <li>To check whether the comment matches the keyword the creator chose for that post.</li>
+      <li>If it matches, to send you one private reply with the requested resource and, if the creator turned it on, to reply publicly to your comment so you know to check your messages.</li>
+    </ul>
+    <p>We don’t use your information for advertising, profiling or marketing lists. We don’t sell it or share it with anyone, apart from sending messages through Meta and storing delivery records with the hosting provider.</p>
+
+    <h2>What we store</h2>
+    <p>For a matching comment, the app stores only its comment ID, the post it was on, the message sent, the delivery status and timestamps. It doesn’t store your username, your Instagram ID or the text of your comment, and it doesn’t keep a contact list. Comments that don’t match are not stored. Delivery records are deleted automatically about eight days after they’re created.</p>
+    <p>The messages themselves are stored by Instagram in your inbox and the creator’s inbox, under <a href="https://privacycenter.instagram.com/policy" rel="noreferrer">Instagram’s privacy policy</a>.</p>
+
+    <h2>Where it’s processed</h2>
+    <p>The app runs on Cloudflare Workers in the creator’s own Cloudflare account. Information moves only between Instagram (Meta) and that deployment, over encrypted connections. Access tokens are encrypted at rest.</p>
+
+    <h2 id="deletion">Your choices and data deletion</h2>
+    <ul>
+      <li>Not commenting the keyword means the app never messages you.</li>
+      <li>Deleting your comment stops any reply that hasn’t been sent yet.</li>
+      <li>To ask for any stored record about you to be deleted, send a direct message to the Instagram account that messaged you, asking for deletion. We delete it within 30 days, and records are removed automatically after about eight days anyway.</li>
+      <li>You can delete the conversation from your own inbox in Instagram at any time.</li>
+    </ul>
+
+    <h2>Children</h2>
+    <p>This service is meant for people who meet Instagram’s minimum age requirement.</p>
+
+    <h2>Changes and contact</h2>
+    <p>If this policy changes, we’ll update it on this page with a new date. For questions, send a direct message to the Instagram account that messaged you.</p>
+  </main>
+</body>
+</html>

@@ -231,3 +231,11 @@ input[type=checkbox] { flex: none; width: 17px; height: 17px; margin: 0; accent-
   button, .switch span { transition: none; }
   button:active, .select:active { transform: none; }
 }
+.policy { width: min(720px, 100%); padding: 48px 16px 80px; box-sizing: border-box; }
+.policy h1 { font-size: 30px; margin-bottom: 6px; }
+.policy h2 { font-size: 18px; margin: 32px 0 8px; }
+.policy p { margin: 0 0 12px; }
+.policy p, .policy li { font-size: 15px; color: #3b3e3a; line-height: 1.65; }
+.policy ul { padding-left: 20px; display: grid; gap: 6px; }
+.policy .updated { color: var(--muted); font-size: 13px; }
+.policy a { color: inherit; text-decoration: underline; }

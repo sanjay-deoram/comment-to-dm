@@ -161,9 +161,14 @@ To send **several links**, put the main one in **Resource link** and write the o
 
 In development mode, DMs only reach accounts with a role on your app. That's why the test account works. When your test works:
 
-1. In the Meta app dashboard, open **App settings → Basic** and add a **Privacy policy URL**.
-2. Switch **App mode** from *Development* to **Live** at the top of the dashboard.
-3. Comment from an account **without** a role on the app to confirm it works for everyone. If Meta asks for App Review or Advanced Access for a permission, follow the prompt in your dashboard.
+1. In the Meta app dashboard, open **App settings → Basic** and fill in:
+   - **Privacy policy URL:** `https://<your-worker>.workers.dev/privacy`. Every deployment includes this page. Edit [public/privacy.html](public/privacy.html) if you want to change the wording.
+   - **User data deletion:** choose *Data deletion instructions URL* and use `https://<your-worker>.workers.dev/privacy#deletion`.
+   - **Category** and **App icon** (1024×1024), if Meta marks them as required.
+
+   Click **Save changes**.
+2. Switch **App mode** from *Development* to **Live** at the top of the dashboard. If Meta lists anything still missing, complete it and try again.
+3. Comment the keyword from an account **without** a role on the app to confirm it works for everyone. If it doesn't, check your app's **Required actions** for App Review or Advanced Access requests and follow the prompt.
 
 ### 3. Choose an existing or newly published video
 
