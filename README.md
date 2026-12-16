@@ -61,7 +61,7 @@ If your Cloudflare account already has a Worker called `comment-to-dm`, change `
 
 The dashboard shows a setup checklist until Instagram is connected:
 
-1. Create a Meta app at [Meta for Developers](https://developers.facebook.com/apps/creation/) with the **Manage messaging & content on Instagram** use case.
+1. Create a Meta app at [Meta for Developers](https://developers.facebook.com/apps/creation/) with the **Manage messaging & content on Instagram** use case. When asked which business portfolio to connect, choose **I don’t want to connect a business portfolio yet**. You only need one for other people’s accounts or for webhooks.
 2. In the app, open Instagram → **API setup with Instagram Login**. Under **Generate access tokens**, click **Add account**, sign in to Instagram, then click **Generate token** and copy it. Make sure `instagram_business_basic` and `instagram_business_manage_comments` are enabled.
 3. Paste the token into the checklist and click **Connect**.
 
