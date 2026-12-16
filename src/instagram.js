@@ -62,10 +62,22 @@ export function instagram(token, version, page = null) {
   return {
     async profile() {
       if (facebook) {
-        const result = await get('me', { fields: 'id,instagram_business_account{id,username}' });
+        // System-user tokens from Meta's Unified login list their Instagram accounts directly
+        // and message through the Instagram account. Page tokens message through the Page.
+        const assigned = await get('me/assigned_instagram_accounts', { fields: 'id' }).catch(error => {
+          if (error.code === 100) return null;
+          throw error;
+        });
+        if (assigned?.data?.length) {
+          const id = assigned.data[0].id;
+          const account = validId(id) && await get(id, { fields: 'id,username' });
+          if (!account?.username) throw new ApiError('Meta returned an invalid Instagram account for this token.');
+          return { id, scopedId: id, username: account.username, page: null };
+        }
+        const result = await get('me', { fields: 'id,instagram_business_account{id,username}' }).catch(() => null);
         const account = result?.instagram_business_account;
         if (!validId(result?.id) || !validId(account?.id) || !account.username) {
-          throw new ApiError('Use a Facebook Page token whose Page is linked to an Instagram professional account.');
+          throw new ApiError('This token can’t see an Instagram account. In Generate access tokens, add your Instagram account, then generate a new token.');
         }
         return { id: account.id, scopedId: account.id, username: account.username, page: result.id };
       }
@@ -104,12 +116,12 @@ export function instagram(token, version, page = null) {
       if (!result?.id) throw new ApiError('No public reply confirmation.', { uncertain: true });
     },
     async subscribe(id) {
-      if (facebook) throw new ApiError('Webhook setup in the dashboard needs an Instagram Login token. Scheduled checks still work.');
+      if (page) throw new ApiError('Webhook setup in the dashboard needs an Instagram or Unified login token. Scheduled checks still work.');
       const result = await post(`${id}/subscribed_apps?subscribed_fields=comments`, {});
       if (result?.success !== true) throw new ApiError('Instagram did not confirm the subscription.');
     },
     async refresh() {
-      if (facebook) return token; // Page tokens from a long-lived user token do not expire.
+      if (facebook) return token; // Page and system-user tokens do not expire.
       const url = new URL('https://graph.instagram.com/refresh_access_token');
       url.search = new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: token });
       const result = await request(url, {});

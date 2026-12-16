@@ -62,8 +62,9 @@ If your Cloudflare account already has a Worker called `comment-to-dm`, change `
 The dashboard shows a setup checklist until Instagram is connected:
 
 1. Create a Meta app at [Meta for Developers](https://developers.facebook.com/apps/creation/) with the **Manage messaging & content on Instagram** use case. When asked which business portfolio to connect, choose **I don’t want to connect a business portfolio yet**. You only need one for other people’s accounts or for webhooks.
-2. In the app, open Instagram → **API setup with Instagram Login**. Under **Generate access tokens**, click **Add account**, sign in to Instagram, then click **Generate token** and copy it. Make sure `instagram_business_basic` and `instagram_business_manage_comments` are enabled.
-3. Paste the token into the checklist and click **Connect**.
+2. Under **App roles → Roles → Add People**, add your Instagram username as an **Instagram Tester**. Accept the invite at [instagram.com → Apps and websites → Tester invites](https://www.instagram.com/accounts/manage_access/). Add any second account you'll test comments from the same way.
+3. Open **Use cases → Customize → API setup with Unified login**. Older apps show **API setup with Instagram Login** instead. Skip **Configure your app**. Under **Generate access tokens**, click **Add account**, sign in to Instagram, then click **Generate token** and copy it. Unified login issues a non-expiring system-user token, which starts with `EAA`. Instagram Login tokens start with `IG`. Both work.
+4. Paste the token into the checklist and click **Connect**.
 
 The token is encrypted before it's stored and renews automatically, so you only do this once. If something's wrong, such as an expired token, extra copied text or a personal account, the dashboard tells you what to fix. Connecting sends nothing, and a new workspace has no automations.
 

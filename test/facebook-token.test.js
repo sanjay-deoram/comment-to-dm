@@ -10,7 +10,7 @@ const bindings = {
   ADMIN_KEY: 'a'.repeat(64), TOKEN_KEY: 'b'.repeat(64), GRAPH_VERSION: 'v27.0', INSTAGRAM_ACCESS_TOKEN: token,
 };
 
-test('a Facebook Page token from the Worker secret connects on the schedule and replies via the Page', async t => {
+for (const kind of ['page', 'system user']) test(`a ${kind} token from the Worker secret connects on the schedule and sends the DM`, async t => {
   const calls = [];
   const comments = [];
   const sources = globSync('src/*.js').filter(path => path !== 'src/index.js');
@@ -26,8 +26,14 @@ test('a Facebook Page token from the Worker secret connects on the schedule and 
       const body = request.method === 'POST' ? await request.json() : null;
       calls.push({ path: url.pathname, body });
       switch (url.pathname) {
+        case '/v27.0/me/assigned_instagram_accounts':
+          return kind === 'page'
+            ? Response.json({ error: { message: 'nonexisting field', code: 100 } }, { status: 400 })
+            : Response.json({ data: [{ id: '200' }] });
+        case '/v27.0/200': return Response.json({ id: '200', username: 'owner' });
         case '/v27.0/me':
           return Response.json({ id: '900', instagram_business_account: { id: '200', username: 'owner' } });
+        case '/v27.0/200/messages': return Response.json({ message_id: 'abc' });
         case '/v27.0/18001/comments': return Response.json({ data: comments });
         case '/v27.0/900/messages': return Response.json({ message_id: 'abc' });
         case '/v27.0/300/replies': return Response.json({ id: '301' });
@@ -58,6 +64,6 @@ test('a Facebook Page token from the Worker secret connects on the schedule and 
   await worker.scheduled({ cron: '* * * * *' });
   for (let i = 0; i < 80 && (await state()).activity[0]?.status !== 'sent'; i++) await wait(50);
   assert.equal((await state()).activity[0]?.status, 'sent', JSON.stringify(calls));
-  const dm = calls.find(call => call.path === '/v27.0/900/messages');
+  const dm = calls.find(call => call.path === `/v27.0/${kind === 'page' ? 900 : 200}/messages`);
   assert.deepEqual(dm.body.recipient, { comment_id: '300' });
 });
