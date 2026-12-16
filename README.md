@@ -65,6 +65,20 @@ The Worker includes the dashboard, a scheduled check and a SQLite-backed Durable
 
 Meta documents Standard Access for professional accounts you manage and add to your app. App mode, permissions and review status can affect access to real commenters. Follow any live-mode or review requirements shown in your Meta dashboard. Each creator should use their own app and deployment. Serving unrelated accounts from a shared app requires [Advanced Access and review](https://developers.facebook.com/documentation/instagram-platform/overview).
 
+#### Alternative: a Facebook Page token, stored as a Cloudflare secret
+
+If you already have a Meta app that uses **Facebook Login** (your Instagram account linked to a Facebook Page), you can skip the Instagram Login setup and use a Page access token instead. It starts with `EAA` and needs `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`, `pages_show_list` and `pages_read_engagement`. A Page token made from a long-lived user token does not expire, so you generate it once.
+
+Either paste it into **Connect Instagram**, or store it in Cloudflare so you never paste it in a browser:
+
+```bash
+npx wrangler secret put INSTAGRAM_ACCESS_TOKEN   # paste at the hidden prompt
+```
+
+Within a minute the scheduled check connects the account, encrypts the token into the workspace and shows your username in the dashboard. The Page ID and Instagram account ID are discovered from the token, so you don't need to store an app ID, app secret or user ID. Dashboard webhook subscription needs an Instagram Login token; scheduled checks work with both.
+
+**Do I have to regenerate tokens?** No. Instagram Login tokens last 60 days and the Worker refreshes them automatically while it runs. Page tokens don't expire. You only reconnect if you change your password, remove the app or revoke its permissions.
+
 #### Run a controlled first test
 
 1. In **Posts & Reels**, select an existing video. Use a temporary keyword such as `link-test-8472` and a safe HTTPS link you control. For a private first test, clear **Public reply**. Leave **Also reply to matches from the past 7 days** off.

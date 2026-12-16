@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Store } from './store.js';
-import { ApiError, DAY, commentsFromWebhook, errorText, instagram, validId } from './instagram.js';
+import { ApiError, DAY, commentsFromWebhook, errorText, instagram, tokenKind, validId } from './instagram.js';
 import { seal, unseal } from './security.js';
 import { demoPosts, validate } from './rules.js';
 import { backoff, deliver, dueTime, poll } from './automation.js';
@@ -18,7 +18,7 @@ export class Workspace extends DurableObject {
 
   async api() {
     const token = await unseal(this.env.TOKEN_KEY, this.db.get('token'));
-    return instagram(token, this.env.GRAPH_VERSION);
+    return instagram(token, this.env.GRAPH_VERSION, this.db.get('owner')?.page);
   }
 
   async connect(token) {
@@ -30,7 +30,7 @@ export class Workspace extends DurableObject {
     if (previous && previous.id !== owner.id) return fail('Use a separate deployment for another Instagram account.');
     this.db.set('owner', owner);
     this.db.set('token', encrypted);
-    this.db.set('refreshAt', Date.now() + 2 * DAY);
+    this.db.set('refreshAt', tokenKind(token.trim()) === 'facebook' ? Number.MAX_SAFE_INTEGER : Date.now() + 2 * DAY);
     this.db.set('refreshError', null);
     this.db.set('authError', null);
     await this.wake();
@@ -39,7 +39,16 @@ export class Workspace extends DurableObject {
 
   async tick(owner) {
     const db = this.db;
-    if (!owner || this.demo) return;
+    if (this.demo) return;
+    // Optional: connect from the INSTAGRAM_ACCESS_TOKEN Worker secret instead of pasting in the dashboard.
+    // The secret is only read until the first successful connection; the stored token is used after that.
+    if (!owner && this.env.INSTAGRAM_ACCESS_TOKEN && (db.get('envRetryAt') || 0) <= Date.now()) {
+      const result = await this.connect(this.env.INSTAGRAM_ACCESS_TOKEN).catch(error => fail(errorText(error)));
+      db.set('envConnectError', result.ok ? null : (await result.json()).error);
+      if (!result.ok) db.set('envRetryAt', Date.now() + 3_600_000);
+      owner = db.get('owner');
+    }
+    if (!owner) return;
     if ((db.get('cleanupAt') || 0) < Date.now()) {
       db.sql.exec("UPDATE jobs SET status='expired', due=NULL WHERE due IS NOT NULL AND expires<=?", Date.now());
       db.sql.exec('DELETE FROM jobs WHERE created < ? AND due IS NULL', Date.now() - 8 * DAY);
@@ -57,7 +66,7 @@ export class Workspace extends DurableObject {
         db.set('token', encrypted);
         db.set('refreshAt', Date.now() + 30 * DAY);
         db.set('refreshError', null);
-        api = instagram(token, this.env.GRAPH_VERSION);
+        api = instagram(token, this.env.GRAPH_VERSION, owner.page);
       } catch (error) {
         if (db.get('token') !== before) return;
         backoff(db, error);
@@ -111,6 +120,7 @@ export class Workspace extends DurableObject {
         return json({
           demo: this.demo, username: this.demo ? 'demo.studio' : owner?.username,
           webhooks: !!(this.env.META_APP_SECRET && this.env.WEBHOOK_VERIFY_TOKEN),
+          envConnectError: owner ? null : db.get('envConnectError'),
           ...db.dashboard(),
         });
       }

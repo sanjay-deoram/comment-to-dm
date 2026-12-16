@@ -349,6 +349,8 @@ function settings() {
   $('#connect').hidden = $('#logout').hidden = state.demo;
   $('#connect h3').textContent = state.username ? 'Reconnect @' + state.username : 'Connect your account';
   $('#connect button').textContent = state.username ? 'Update token' : 'Connect Instagram';
+  $('#connect .error').textContent = state.envConnectError
+    ? 'INSTAGRAM_ACCESS_TOKEN secret: ' + state.envConnectError : '';
   $('#subscription').hidden = !state.username || !state.webhooks;
   $('#subscription p').textContent = state.subscribed
     ? 'Subscribed. Last comment event received · ' + time(state.lastEvent)

@@ -38,15 +38,20 @@ async function request(url, options) {
   return data;
 }
 
-export function instagram(token, version) {
+// Instagram Login tokens (IG...) use graph.instagram.com. Facebook Login Page tokens (EAA...)
+// use graph.facebook.com and send private replies through the linked Facebook Page.
+export const tokenKind = token => /^EAA/.test(token) ? 'facebook' : 'instagram';
+
+export function instagram(token, version, page = null) {
+  const facebook = tokenKind(token) === 'facebook';
   const auth = { Authorization: `Bearer ${token}` };
-  const base = `https://graph.instagram.com/${version}/`;
+  const base = `https://graph.${facebook ? 'facebook' : 'instagram'}.com/${version}/`;
   const get = (path, params) => request(base + path + '?' + new URLSearchParams(params), { headers: auth });
   const post = (path, body) => request(base + path, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
 
-  async function page(path, fields, after) {
+  async function list(path, fields, after) {
     const result = await get(path, { fields, limit: '50', ...(after && { after }) });
     if (!Array.isArray(result?.data)) throw new ApiError('Instagram returned an invalid page.');
     const next = result.paging?.next ? result.paging?.cursors?.after : null;
@@ -56,6 +61,14 @@ export function instagram(token, version) {
 
   return {
     async profile() {
+      if (facebook) {
+        const result = await get('me', { fields: 'id,instagram_business_account{id,username}' });
+        const account = result?.instagram_business_account;
+        if (!validId(result?.id) || !validId(account?.id) || !account.username) {
+          throw new ApiError('Use a Facebook Page token whose Page is linked to an Instagram professional account.');
+        }
+        return { id: account.id, scopedId: account.id, username: account.username, page: result.id };
+      }
       const result = await get('me', { fields: 'id,user_id,username' });
       const profile = result?.data?.[0] ?? result;
       if (!validId(profile?.user_id) || !profile.username) {
@@ -64,7 +77,7 @@ export function instagram(token, version) {
       return { id: profile.user_id, scopedId: profile.id, username: profile.username };
     },
     async media(id, after) {
-      const { rows, next } = await page(`${id}/media`,
+      const { rows, next } = await list(`${id}/media`,
         'id,caption,permalink,media_type,thumbnail_url,media_url,timestamp', after);
       return {
         posts: rows.filter(row => validId(row.id)).map(row => {
@@ -81,9 +94,9 @@ export function instagram(token, version) {
         next,
       };
     },
-    comments: (media, after) => page(`${media}/comments`, 'id,text,timestamp,from,parent_id,hidden', after),
+    comments: (media, after) => list(`${media}/comments`, 'id,text,timestamp,from,parent_id,hidden', after),
     async dm(account, comment, text) {
-      const result = await post(`${account}/messages`, { recipient: { comment_id: comment }, message: { text } });
+      const result = await post(`${page || account}/messages`, { recipient: { comment_id: comment }, message: { text } });
       if (!result?.message_id) throw new ApiError('No private message confirmation.', { uncertain: true });
     },
     async reply(comment, message) {
@@ -91,10 +104,12 @@ export function instagram(token, version) {
       if (!result?.id) throw new ApiError('No public reply confirmation.', { uncertain: true });
     },
     async subscribe(id) {
+      if (facebook) throw new ApiError('Webhook setup in the dashboard needs an Instagram Login token. Scheduled checks still work.');
       const result = await post(`${id}/subscribed_apps?subscribed_fields=comments`, {});
       if (result?.success !== true) throw new ApiError('Instagram did not confirm the subscription.');
     },
     async refresh() {
+      if (facebook) return token; // Page tokens from a long-lived user token do not expire.
       const url = new URL('https://graph.instagram.com/refresh_access_token');
       url.search = new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: token });
       const result = await request(url, {});
