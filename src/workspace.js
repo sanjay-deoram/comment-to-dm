@@ -2,9 +2,11 @@ import { DurableObject } from 'cloudflare:workers';
 import { Store } from './store.js';
 import { ApiError, DAY, commentsFromWebhook, errorText, instagram, tokenKind, validId } from './instagram.js';
 import { seal, unseal } from './security.js';
-import { demoPosts, validate } from './rules.js';
+import { validate } from './rules.js';
 import { backoff, deliver, dueTime, poll } from './automation.js';
 
+const INDEX_PAGE = 100;
+const WEEK = 7 * DAY;
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 const fail = (error, status = 400) => json({ error }, status);
 
@@ -46,6 +48,7 @@ export class Workspace extends DurableObject {
     this.db.set('authError', null);
     // A new token can carry new permissions, so stats cached under the old one are stale.
     this.stats?.clear();
+    this.db.set('mediaIndex', { ...this.db.get('mediaIndex'), headAt: 0, retryAt: 0 });
     await this.wake();
     return json({ username: owner.username });
   }
@@ -89,6 +92,55 @@ export class Workspace extends DurableObject {
     }
     await poll(db, api, owner);
     await this.wake();
+    // Keep the post index current: the newest page every ten minutes, and a few older pages
+    // per minute until every post is indexed. Each full pass repeats weekly to drop deleted posts.
+    if (db.get('pausedUntil') > Date.now() || db.get('authError')) return;
+    if ((db.get('mediaIndex')?.headAt || 0) < Date.now() - 600_000) await this.syncNewest(api, owner).catch(() => {});
+    await this.backfill(api, owner, 3);
+  }
+
+  indexState() {
+    let index = this.db.get('mediaIndex');
+    if (!index || (index.complete && index.indexedAt < Date.now() - WEEK)) {
+      index = { ...index, generation: (index?.generation || 0) + 1, cursor: null, complete: false, retryAt: 0 };
+      this.db.set('mediaIndex', index);
+    }
+    return index;
+  }
+
+  // The newest posts, so a just-published Reel shows up first. Errors reach the caller.
+  async syncNewest(api, owner) {
+    const { generation } = this.indexState();
+    const page = await api.media(owner.id, null, 50);
+    this.db.saveMedia(page.posts, generation);
+    this.db.set('mediaIndex', { ...this.db.get('mediaIndex'), headAt: Date.now() });
+  }
+
+  // Walk older pages from the stored cursor. One walk runs at a time and the cron finishes
+  // anything a request leaves undone, so a large account indexes in the background.
+  backfill(api, owner, pages) {
+    this.backfilling ??= (async () => {
+      for (let i = 0; i < pages; i++) {
+        const index = this.indexState();
+        if (index.complete || index.retryAt > Date.now()) return;
+        let page;
+        try { page = await api.media(owner.id, index.cursor, INDEX_PAGE); }
+        catch (error) {
+          backoff(this.db, error);
+          // An expired cursor restarts the pass. Anything else waits a few minutes.
+          this.db.set('mediaIndex', { ...this.db.get('mediaIndex'), retryAt: Date.now() + 300_000,
+            ...(error.code === 100 && { cursor: null }) });
+          return;
+        }
+        this.db.saveMedia(page.posts, index.generation);
+        const done = !page.next;
+        if (done) this.db.sql.exec('DELETE FROM media WHERE seen < ?', index.generation);
+        this.db.set('mediaIndex', { ...this.db.get('mediaIndex'), cursor: page.next, complete: done,
+          ...(done && { indexedAt: Date.now() }) });
+        if (done) return;
+      }
+    })().catch(error => console.error('Post index failed', error.name)).finally(() => this.backfilling = null);
+    return this.backfilling;
   }
 
   async wake() {
@@ -131,17 +183,6 @@ export class Workspace extends DurableObject {
       }
       if (route === 'GET /api/state') {
         const dashboard = db.dashboard();
-        // The demo shows a few sample matches so Activity isn't empty.
-        if (this.demo && !dashboard.activity.length) {
-          const now = Date.now();
-          dashboard.activity = [
-            { status: 'sent', ago: 6e5 }, { status: 'reply', ago: 54e5, dm: true },
-            { status: 'sent', ago: 9e7 }, { status: 'failed', ago: 17e7, error: 'Instagram rate limit reached (code 4).' },
-          ].map(({ status, ago, dm, error }, i) => ({
-            title: demoPosts[i].title, media: demoPosts[i].media, comment: String(17900000001 + i),
-            created: now - ago, status, error: error || null, dmAt: status === 'sent' || dm ? now - ago + 6e4 : null, due: null,
-          }));
-        }
         return json({
           demo: this.demo, username: this.demo ? 'demo.studio' : owner?.username,
           webhooks: !!(this.env.META_APP_SECRET && this.env.WEBHOOK_VERIFY_TOKEN),
@@ -154,12 +195,44 @@ export class Workspace extends DurableObject {
       if (route === 'POST /api/connect' && !this.demo) return await this.connect(body?.token);
       if (!this.demo && !owner) return fail('Connect Instagram first.');
       if (route === 'GET /api/media') {
-        const after = url.searchParams.get('after');
-        if (this.demo) {
-          return json(after ? { posts: demoPosts.slice(6), next: null }
-            : { posts: demoPosts.slice(0, 6), next: 'older' });
+        const query = (url.searchParams.get('q') || '').trim().slice(0, 200);
+        const after = (url.searchParams.get('after') || '').slice(0, 80);
+        if (!this.demo) {
+          const api = await this.api();
+          const index = this.indexState();
+          // Opening the picker checks for new posts at most once a minute. Refresh always checks.
+          const fresh = !url.searchParams.has('refresh') && (index.headAt || 0) > Date.now() - 60_000;
+          if (!after && !fresh) {
+            try { await this.syncNewest(api, owner); }
+            catch (error) {
+              backoff(db, error);
+              if (!db.one('SELECT 1 AS n FROM media LIMIT 1')) throw error;
+            }
+          }
+          // Don't wait: older pages fill in while the person browses the newest ones.
+          this.backfill(api, owner, 20);
         }
-        return json(await (await this.api()).media(owner.id, after));
+        const index = db.get('mediaIndex');
+        return json({
+          ...db.posts({ query, after }),
+          indexing: !index?.complete, indexed: db.one('SELECT COUNT(*) AS n FROM media').n,
+        });
+      }
+      if (route === 'GET /api/activity') {
+        const query = (url.searchParams.get('q') || '').trim().slice(0, 200);
+        return json(db.activity({ query, before: (url.searchParams.get('before') || '').slice(0, 80) }));
+      }
+      if (route === 'GET /api/thumbnail' && validId(url.searchParams.get('media'))) {
+        const media = url.searchParams.get('media');
+        if (this.demo) return json({ thumbnail: null });
+        this.thumbs ??= new Map();
+        if ((this.thumbs.get(media) || 0) > Date.now() - 600_000) {
+          return json({ thumbnail: db.one('SELECT thumbnail FROM media WHERE media=?', media)?.thumbnail ?? null });
+        }
+        this.thumbs.set(media, Date.now());
+        const thumbnail = await (await this.api()).thumbnail(media);
+        db.sql.exec('UPDATE media SET thumbnail=? WHERE media=?', thumbnail, media);
+        return json({ thumbnail });
       }
       if (route === 'GET /api/stats' && validId(url.searchParams.get('media'))) {
         const media = url.searchParams.get('media');
@@ -173,6 +246,9 @@ export class Workspace extends DurableObject {
         if (cached?.until > Date.now()) return json(cached.data);
         const data = await (await this.api()).stats(media);
         this.stats.set(media, { data, until: Date.now() + 600_000 });
+        // Keep the index's counts current for cards that show them without views.
+        db.sql.exec('UPDATE media SET likes=coalesce(?, likes), comments=coalesce(?, comments) WHERE media=?',
+          data.likes, data.comments, media);
         return json(data);
       }
       if (route === 'POST /api/subscribe' && !this.demo && this.env.META_APP_SECRET && this.env.WEBHOOK_VERIFY_TOKEN) {

@@ -115,7 +115,7 @@ Your Instagram username appears in the top right. Connecting doesn't send any me
 
 ## Step 6: Create an automation and test it
 
-1. Click **Posts & Reels** and pick a video. Older videos work too. Click **Load older posts** to find them.
+1. Click **Posts & Reels** and pick a video. Older videos work too. Scroll down or search by caption or Instagram link to find them.
 2. Fill in:
 
    | Field | What to enter |

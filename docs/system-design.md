@@ -11,11 +11,13 @@ Both HTML files work offline. If your repository viewer shows source code, open 
 
 ## Attaching an automation to a video
 
-Open **Posts & Reels** in the [dashboard](../README.md#try-it-locally). Click **Load older posts** for an existing Reel or **Refresh** after publishing a new one. Search runs on the posts loaded so far. Selecting a card opens the editor with its media ID fixed. If the post already has an automation, the editor opens that rule.
+Open **Posts & Reels** in the [dashboard](../README.md#try-it-locally). Scroll down for an existing Reel, search for it, or click **Refresh** after publishing a new one. Search covers every post, not just the ones on screen. Selecting a card opens the editor with its media ID fixed. If the post already has an automation, the editor opens that rule.
 
-1. The dashboard calls `GET /api/media`. The Worker requests the connected account’s media from Instagram and returns captions, dates, permalinks, available thumbnails and a cursor for the next page. **Load older posts** sends that cursor as `?after=…`. **Refresh** starts over.
-2. Saving calls `POST /api/rules`. The workspace validates the keyword, HTTPS resource URL and message size. It stores the rule under the selected media ID. A second create for that ID returns HTTP 409.
-3. Each new video needs its own rule after publication. A new post never inherits another post’s link. The gallery can be closed once the rule is saved.
+1. The workspace keeps an index of the account’s posts in its SQLite database: caption, type, date, permalink, thumbnail, likes and comments. It walks Instagram’s media list 100 posts per request in the background (up to 20 pages after the picker opens, then 3 per minute from the cron) until it reaches the oldest post. It checks the newest page when the picker opens (at most once a minute), on **Refresh**, and every ten minutes. A full pass repeats weekly and removes deleted posts.
+2. The dashboard calls `GET /api/media?q=…&after=…`. The Worker answers from the index, 24 posts at a time, newest first. `q` matches the caption, a pasted post or Reel URL, or a media ID. `after` is the last post’s date and ID. The response says whether indexing is still running, so the dashboard can say so and check again. Instagram image links expire. A thumbnail that fails to load calls `GET /api/thumbnail?media=…` once for a fresh link.
+3. Activity works the same way: `GET /api/activity?q=…&before=…` returns 30 matches at a time, searchable by post name, comment ID or status.
+4. Saving calls `POST /api/rules`. The workspace validates the keyword, HTTPS resource URL and message size. It stores the rule under the selected media ID. A second create for that ID returns HTTP 409.
+5. Each new video needs its own rule after publication. A new post never inherits another post’s link. The gallery can be closed once the rule is saved.
 
 ### Example with a previously published Reel
 

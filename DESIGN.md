@@ -292,9 +292,16 @@ Each component lists *what* to use, *how it looks*, and *how it behaves*. States
 
 ### Activity
 
-- Each row leads with the post's Instagram thumbnail, 56px wide and as tall as the row's text. Use the photo or Reel icon when there's no thumbnail, and the mini loader while the picker's first page loads.
+- Each row leads with the post's Instagram thumbnail, 56px wide and as tall as the row's text. Thumbnails come from the server's post index. Use the photo or Reel icon when the post isn't indexed or has no thumbnail.
 - Show the date as “Dec 16, 6:35 PM”, adding the year only for earlier years. Use this format everywhere a timestamp appears. Hide the comment ID on phones and show the status after the date instead of on the right.
 - A row whose automation still exists is a button that opens it, with a trailing chevron and a `--bg-subtle` hover. A row for a deleted automation isn't interactive.
+- The subtitle counts every match: “3 queued · 46 matches in the past eight days”. A search field (the `.library-tools` row) searches every match on the server by post name, comment ID or status. It's hidden when there are no matches. A search with no results says “No activity matches “…”.” in place of the list.
+
+### Paged lists
+
+Posts & Reels and Activity never load everything. The first page arrives with the view (24 posts, 30 Activity rows). The next page loads on its own when the `.list-end` element below the list comes within 600px of the viewport, with the 7px loader centred in it. There's no “Load more” button. Search goes to the server, debounced by 200ms, so it covers every post and every match, not just the loaded pages. Keep the current results on screen until the new ones arrive.
+
+The server keeps an index of every post (caption, type, date, link, thumbnail and counts) and fills it in the background. While it's still filling, the end of the list shows the loader over “Indexing older posts · 340 so far” in 12px `--text-tertiary` and checks again every 3 seconds. A search with no results yet says “No match yet. Still indexing older posts (340 so far)…”. A thumbnail that fails to load asks the server for a fresh link once.
 
 ### Post stats
 

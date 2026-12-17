@@ -19,11 +19,97 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS queue ON jobs(due) WHERE due IS NOT NULL;
       CREATE INDEX IF NOT EXISTS history ON jobs(created);
+      CREATE TABLE IF NOT EXISTS media (
+        media TEXT PRIMARY KEY, type TEXT, date TEXT, link TEXT, caption TEXT, title TEXT,
+        thumbnail TEXT, likes INTEGER, comments INTEGER, seen INTEGER DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS newest ON media(date DESC, media DESC);
     `);
     if (demo && !this.get('seeded')) {
       for (const post of demoPosts.slice(0, 5)) this.saveRule(post);
       this.set('seeded', true);
     }
+    if (demo && !this.get('seededIndex')) this.seedDemo();
+  }
+
+  // The demo indexes enough posts and matches to scroll and search through pages.
+  seedDemo() {
+    const topics = ['Kerning in practice', 'Picking a typeface', 'Contrast checks', 'Spacing systems',
+      'Icon grids', 'Logo sketches', 'Moodboards', 'Portfolio review', 'Client feedback', 'Design tokens'];
+    const extra = Array.from({ length: 52 }, (_, i) => ({
+      media: String(18101 + i), type: i % 3 ? 'Reel' : 'Post',
+      title: `${topics[i % topics.length]} #${Math.floor(i / topics.length) + 1}`,
+      date: new Date(Date.UTC(2026, 3, 30) - i * 5 * DAY).toISOString(),
+    }));
+    this.saveMedia([...demoPosts, ...extra].map(post => ({
+      ...post, caption: post.title, link: `https://www.instagram.com/reel/Demo${post.media}/`,
+      likes: Math.round(3120 / (Number(post.media) - 17990)), comments: Math.round(412 / (Number(post.media) - 17990)),
+    })), 1);
+    const now = Date.now();
+    const statuses = ['sent', 'sent', 'reply', 'sent', 'failed', 'sent', 'pending', 'sent'];
+    for (let i = 0; i < 46; i++) {
+      const post = demoPosts[i % 5];
+      const status = statuses[i % statuses.length];
+      this.sql.exec(`INSERT OR IGNORE INTO jobs (comment, media, title, message, reply, created, expires, status, dmAt, error)
+        VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?)`, String(17900000001 + i), post.media, post.title, post.reply,
+        now - 6e5 - i * 37e5, now + DAY, status, ['sent', 'reply'].includes(status) ? now - i * 37e5 : null,
+        status === 'failed' ? 'Instagram rate limit reached (code 4).' : null);
+    }
+    this.set('mediaIndex', { complete: true, generation: 1, indexedAt: now, headAt: now });
+    this.set('seededIndex', true);
+  }
+
+  saveMedia(posts, generation) {
+    for (const post of posts) {
+      this.sql.exec(`INSERT INTO media (media, type, date, link, caption, title, thumbnail, likes, comments, seen)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(media) DO UPDATE SET type=excluded.type, date=excluded.date, link=excluded.link,
+          caption=excluded.caption, title=excluded.title, thumbnail=excluded.thumbnail, likes=excluded.likes,
+          comments=excluded.comments, seen=MAX(seen, excluded.seen)`,
+        post.media, post.type, post.date || '', post.link || null, post.caption || '', post.title,
+        post.thumbnail || null, post.likes ?? null, post.comments ?? null, generation);
+    }
+  }
+
+  // Newest first. A search matches the caption, a pasted post or Reel URL, or a media ID.
+  // The cursor is the last row's date and ID, so posts indexed meanwhile can't shift a page.
+  posts({ query = '', after = '', limit = 24 } = {}) {
+    const [date = '', id = ''] = after.split('|');
+    const code = query.match(/instagram\.com\/(?:reels?|p|tv)\/([\w-]+)/i)?.[1];
+    const like = '%' + query.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%';
+    const rows = this.sql.exec(`SELECT * FROM media
+      WHERE (? = '' OR (? IS NOT NULL AND instr(link, ?) > 0) OR (? IS NULL AND (lower(caption) LIKE ? ESCAPE '\\' OR media = ?)))
+        AND (? = '' OR date < ? OR (date = ? AND media < ?))
+      ORDER BY date DESC, media DESC LIMIT ?`,
+      query, code ?? null, `/${code}/`, code ?? null, like, query,
+      after, date, date, id, limit + 1).toArray();
+    const more = rows.length > limit;
+    const page = rows.slice(0, limit).map(media);
+    return { posts: page, next: more ? `${page.at(-1).date}|${page.at(-1).media}` : null };
+  }
+
+  postsFor(ids) {
+    const unique = [...new Set(ids)].slice(0, 200);
+    if (!unique.length) return [];
+    return this.sql.exec(`SELECT * FROM media WHERE media IN (${unique.map(() => '?').join()})`, ...unique)
+      .toArray().map(media);
+  }
+
+  // Newest first, 30 at a time, searchable by post name, comment ID or status.
+  activity({ query = '', before = '', limit = 30 } = {}) {
+    const [created = '', comment = ''] = before.split('|');
+    const like = '%' + query.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%';
+    const status = { sent: 'sent', failed: 'failed', pending: 'pending', expired: 'expired', unknown: 'unknown', cancelled: 'cancelled' }[query.toLowerCase()];
+    const rows = this.sql.exec(`SELECT title,media,comment,created,status,error,dmAt,due FROM jobs
+      WHERE (? = '' OR lower(title) LIKE ? ESCAPE '\\' OR comment = ? OR status = ?)
+        AND (? = '' OR created < ? OR (created = ? AND comment < ?))
+      ORDER BY created DESC, comment DESC LIMIT ?`,
+      query, like, query, status ?? null, before, Number(created), Number(created), comment, limit + 1).toArray();
+    const page = rows.slice(0, limit);
+    return {
+      activity: page, posts: this.postsFor(page.map(row => row.media)),
+      next: rows.length > limit ? `${page.at(-1).created}|${page.at(-1).comment}` : null,
+    };
   }
 
   one(query, ...params) {
@@ -72,10 +158,12 @@ export class Store {
   dashboard() {
     const rules = this.sql.exec(`SELECT media,title,keyword,message,url,reply,enabled,since,sent,checked,error
       FROM rules ORDER BY rowid`).toArray();
-    const activity = this.sql.exec(`SELECT title,media,comment,created,status,error,dmAt,due FROM jobs
-      ORDER BY created DESC LIMIT 50`).toArray();
+    const { activity, next } = this.activity();
     return {
-      rules: rules.map(r => ({ ...r, enabled: !!r.enabled })), activity,
+      rules: rules.map(r => ({ ...r, enabled: !!r.enabled })), activity, activityNext: next,
+      matches: this.one('SELECT COUNT(*) AS n FROM jobs').n,
+      // Index rows for every automation and Activity row, for thumbnails, type and stats.
+      posts: this.postsFor([...rules.map(r => r.media), ...activity.map(row => row.media)]),
       queued: this.one('SELECT COUNT(*) AS n FROM jobs WHERE due IS NOT NULL').n,
       authError: this.get('authError'),
       pausedUntil: this.get('pausedUntil') || 0, refreshError: this.get('refreshError'),
@@ -102,3 +190,8 @@ export class Store {
       job.dmAt ? 'reply' : 'pending', due, error, job.comment);
   }
 }
+
+const media = row => ({
+  media: row.media, type: row.type, date: row.date, link: row.link, caption: row.caption, title: row.title,
+  thumbnail: row.thumbnail ?? undefined, likes: row.likes ?? undefined, comments: row.comments ?? undefined,
+});

@@ -17,7 +17,8 @@ const token = 'IGtest-access-token';
 async function setup(t, demo = false) {
   const calls = [];
   const comments = [];
-  const latest = { id: '18001', caption: 'First', media_type: 'IMAGE', media_url: 'https://img.cdninstagram.com/first.jpg' };
+  const latest = { id: '18001', caption: 'First', media_type: 'IMAGE', media_url: 'https://img.cdninstagram.com/first.jpg',
+    timestamp: new Date().toISOString() };
   const older = {
     id: '18007', caption: 'Starter kit\nComment LINK for my template', media_type: 'VIDEO',
     permalink: 'https://www.instagram.com/reel/OldExample/', timestamp: '2022-10-12T12:00:00+0000',
@@ -55,7 +56,8 @@ async function setup(t, demo = false) {
           }
           return Response.json({ data: [latest], paging: { next: 'https://graph.instagram.com/next', cursors: { after: 'page+2=' } } });
         }
-        case '/v27.0/18001': return Response.json({ like_count: 42, comments_count: 7 });
+        case '/v27.0/18001': return Response.json(url.searchParams.get('fields').includes('thumbnail_url')
+          ? { media_type: 'IMAGE', media_url: 'https://img.cdninstagram.com/fresh.jpg' } : { like_count: 42, comments_count: 7 });
         case '/v27.0/18001/insights': {
           // A token without the insights permission is rejected for every metric.
           return Response.json({ error: { code: 10, message: 'Permission denied' } }, { status: 403 });
@@ -165,8 +167,17 @@ test('browse an older Reel, attach LINK and get new comments even years after pu
   await connect();
   const first = await (await get('/api/media')).json();
   assert.equal(first.posts[0].thumbnail, latest.media_url);
-  const page = await (await get('/api/media?after=' + encodeURIComponent(first.next))).json();
+  // Older pages are indexed in the background, then search finds them without paging.
+  let index = first;
+  for (let i = 0; index.indexing && i < 40; i++) {
+    await wait(25);
+    index = await (await get('/api/media')).json();
+  }
+  assert.equal(index.indexing, false);
+  assert.deepEqual(index.posts.map(post => post.media), ['18001', '18007']);
+  const page = await (await get('/api/media?q=' + encodeURIComponent('starter KIT'))).json();
   const [reel] = page.posts;
+  assert.equal(page.posts.length, 1);
   assert.equal(page.next, null);
   assert.equal(reel.media, '18007');
   assert.equal(reel.type, 'Reel');
@@ -174,6 +185,10 @@ test('browse an older Reel, attach LINK and get new comments even years after pu
   assert.match(reel.caption, /Comment LINK/);
   assert.equal(reel.thumbnail, 'https://img.cdninstagram.com/old.jpg');
   assert.equal(JSON.stringify(page).includes('.mp4'), false);
+  const byLink = await (await get('/api/media?q=' + encodeURIComponent('instagram.com/reel/OldExample/?igsh=1'))).json();
+  assert.deepEqual(byLink.posts.map(post => post.media), ['18007']);
+  const thumbnail = await (await get('/api/thumbnail?media=18001')).json();
+  assert.equal(thumbnail.thumbnail, 'https://img.cdninstagram.com/fresh.jpg');
   const rule = { ...demoPosts[6], title: reel.title, media: reel.media, keyword: 'link', create: true };
   assert.equal((await post('/api/rules', rule)).status, 200);
   await post('/api/rules', { ...demoPosts[0], enabled: false });
@@ -194,8 +209,8 @@ test('refresh after publishing and deliver the resource assigned to the new vide
   const { get, post, connect, latest, mf, comments, calls, sent } = await setup(t);
   await connect();
   assert.equal((await (await get('/api/media')).json()).posts[0].media, '18001');
-  Object.assign(latest, { id: '18009', media_type: 'VIDEO', caption: 'Just published' });
-  const refreshed = await (await get('/api/media')).json();
+  Object.assign(latest, { id: '18009', media_type: 'VIDEO', caption: 'Just published', timestamp: new Date(Date.now() + 1000).toISOString() });
+  const refreshed = await (await get('/api/media?refresh=1')).json();
   const [video] = refreshed.posts;
   assert.equal(video.media, '18009');
   assert.equal(video.type, 'Video');

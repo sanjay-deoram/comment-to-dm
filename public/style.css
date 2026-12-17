@@ -429,9 +429,13 @@ small, .info small { color: var(--text-tertiary); font-size: 13px; font-weight: 
 .search-field { flex: 1; position: relative; min-width: 0; max-width: 420px; }
 .search-field i, .search-field svg { width: 16px; height: 16px; }
 .search-field i { position: absolute; top: 50%; transform: translateY(-50%); left: 12px; color: var(--text-tertiary); pointer-events: none; }
-#postSearch { margin: 0; padding-left: 36px; }
+#postSearch, #activitySearch { margin: 0; padding-left: 36px; }
 .library-tools .outline { height: 36px; } /* match the field beside it */
-#libraryStatus:not(:empty) { margin: var(--space-4) 0; }
+#libraryStatus:not(:empty), #activityStatus:not(:empty) { margin: var(--space-4) 0; }
+/* The end of a paged list: the next page loads as this nears the viewport. */
+.list-end { display: grid; place-items: center; align-content: center; gap: var(--space-1); min-height: var(--space-16); }
+.list-end:empty { min-height: 1px; }
+.list-end p { font-size: 12px; color: var(--text-tertiary); text-align: center; }
 #postGrid { display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
 .post-card, #pickedPost { justify-content: flex-start; text-align: left; gap: var(--space-4); min-width: 0; }
 .post-card { padding: var(--space-3); min-height: 100px; transition: transform var(--dur-press) var(--ease-out), box-shadow var(--dur-base) var(--ease-out); }
@@ -454,7 +458,6 @@ small, .info small { color: var(--text-tertiary); font-size: 13px; font-weight: 
 .post-metrics i, .post-metrics svg { width: 14px; height: 14px; color: var(--text-tertiary); }
 .post-metrics.loading { align-items: center; }
 .post-action { font-size: 13px; font-weight: 510; color: var(--accent-text); margin-top: 6px; overflow-wrap: anywhere; }
-#more { margin: var(--space-6) auto 0; }
 #pickedPost { display: flex; align-items: center; padding: var(--space-3); border-radius: var(--radius-lg); background: var(--bg-subtle); }
 #viewPost { font-size: 12px; color: var(--text-tertiary); }
 #recent { padding: var(--space-3); border-radius: var(--radius-lg); background: var(--bg-subtle); }

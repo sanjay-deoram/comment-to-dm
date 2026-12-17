@@ -51,8 +51,8 @@ export function instagram(token, version, page = null) {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
 
-  async function list(path, fields, after) {
-    const result = await get(path, { fields, limit: '50', ...(after && { after }) });
+  async function list(path, fields, after, limit = 50) {
+    const result = await get(path, { fields, limit: String(limit), ...(after && { after }) });
     if (!Array.isArray(result?.data)) throw new ApiError('Instagram returned an invalid page.');
     const next = result.paging?.next ? result.paging?.cursors?.after : null;
     if (result.paging?.next && (!next || next === after)) throw new ApiError('Invalid Instagram pagination cursor.');
@@ -88,9 +88,9 @@ export function instagram(token, version, page = null) {
       }
       return { id: profile.user_id, scopedId: profile.id, username: profile.username };
     },
-    async media(id, after) {
+    async media(id, after, limit) {
       const { rows, next } = await list(`${id}/media`,
-        'id,caption,permalink,media_type,thumbnail_url,media_url,timestamp,like_count,comments_count', after);
+        'id,caption,permalink,media_type,thumbnail_url,media_url,timestamp,like_count,comments_count', after, limit);
       return {
         posts: rows.filter(row => validId(row.id)).map(row => {
           const video = row.media_type === 'VIDEO';
@@ -128,6 +128,11 @@ export function instagram(token, version, page = null) {
         // Why views are missing, when Instagram said so, to show next to the stats.
         viewsError: metrics[0].status === 'rejected' ? errorText(metrics[0].reason) : null,
       };
+    },
+    // Instagram's image links expire, so a broken thumbnail asks for a fresh one.
+    async thumbnail(media) {
+      const row = await get(media, { fields: 'media_type,thumbnail_url,media_url' });
+      return row?.thumbnail_url || (row?.media_type === 'VIDEO' ? null : row?.media_url) || null;
     },
     comments: (media, after) => list(`${media}/comments`, 'id,text,timestamp,from,parent_id,hidden', after),
     async dm(account, comment, text) {

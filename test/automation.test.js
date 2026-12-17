@@ -204,3 +204,40 @@ test('revoked credentials suspend delivery until a new token is supplied', async
   await deliver(db, api, owner);
   assert.deepEqual(calls.map(c => c[0]), ['dm', 'reply']);
 });
+
+test('the post index pages newest first and searches every indexed post', t => {
+  const { db } = setup(t);
+  const seen = [];
+  let page = db.posts();
+  while (true) {
+    seen.push(...page.posts.map(post => post.media));
+    if (!page.next) break;
+    page = db.posts({ after: page.next });
+  }
+  const total = db.one('SELECT COUNT(*) AS n FROM media').n;
+  assert.equal(seen.length, total);
+  assert.equal(new Set(seen).size, total);
+  assert.equal(db.posts().posts.length, 24);
+  assert.equal(seen[0], demoPosts[0].media);
+  // The oldest post is found without paging to it.
+  assert.deepEqual(db.posts({ query: 'KERNING' }).posts.map(post => post.title).slice(0, 2),
+    ['Kerning in practice #1', 'Kerning in practice #2']);
+  const old = db.posts({ query: 'https://www.instagram.com/reel/Demo18152/?igsh=abc' }).posts;
+  assert.deepEqual(old.map(post => post.media), ['18152']);
+  assert.deepEqual(db.posts({ query: '18152' }).posts.map(post => post.media), ['18152']);
+  assert.equal(db.posts({ query: '100%' }).posts.length, 0, 'wildcards are matched literally');
+});
+
+test('Activity pages through every match and searches by post, comment or status', t => {
+  const { db } = setup(t);
+  const first = db.activity();
+  assert.equal(first.activity.length, 30);
+  const second = db.activity({ before: first.next });
+  assert.equal(second.next, null);
+  assert.equal(new Set([...first.activity, ...second.activity].map(row => row.comment)).size, 46);
+  assert.ok(first.activity.every((row, i, all) => !i || all[i - 1].created >= row.created));
+  assert.ok(first.posts.some(post => post.media === first.activity[0].media));
+  assert.ok(db.activity({ query: 'typography' }).activity.every(row => row.title === demoPosts[0].title));
+  assert.ok(db.activity({ query: 'failed' }).activity.every(row => row.status === 'failed'));
+  assert.deepEqual(db.activity({ query: '17900000003' }).activity.map(row => row.comment), ['17900000003']);
+});

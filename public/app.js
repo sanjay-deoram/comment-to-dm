@@ -29,7 +29,7 @@ function day(value) {
 }
 const count = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
-let state, selected, timer, postsRequested;
+let state, selected, timer;
 
 icons(document);
 const ruleSearch = $('#ruleSearch');
@@ -172,6 +172,11 @@ function preview() {
 
 const stats = new Map();
 let insights = true;
+// Every post the server has sent, by media ID: library pages, automations and Activity rows.
+const posts = new Map();
+function remember(list = []) {
+  for (const post of list) posts.set(post.media, { ...posts.get(post.media), ...post });
+}
 
 // One request per post, shared by the automation view and the post cards.
 function fetchStats(media) {
@@ -308,12 +313,53 @@ $('.switch').onclick = () => submit($('.switch'), async () => {
   notice(rule.enabled ? 'Automation paused' : 'Automation activated');
 });
 
-function renderActivity() {
-  const { activity, queued } = state;
-  $('#queue').textContent = `${queued} queued · Last 50 matches from the past eight days`;
-  const history = $('#history');
-  history.replaceChildren();
-  if (!activity.length) {
+const activitySearch = $('#activitySearch');
+const historyList = $('#history');
+const activityPage = { next: null, loading: false, seq: 0 };
+
+function activityRow(job) {
+  const rule = state.rules.find(r => r.media === job.media);
+  const row = el(rule ? 'button' : 'article', '');
+  row.className = 'activity-row';
+  const cover = el('span', '');
+  cover.setAttribute('aria-hidden', 'true');
+  const post = posts.get(job.media);
+  renderCover(cover, post || { media: job.media, type: 'Reel' });
+  const details = el('div', '');
+  const when = el('small', time(job.created));
+  when.append(el('span', ' · Comment ' + job.comment));
+  const metrics = el('span', '');
+  const status = el('span', ' · ' + (job.status === 'sent' ? 'Sent' : job.dmAt ? 'Reply ' + (job.status === 'reply' ? 'pending' : job.status) : 'DM ' + job.status));
+  status.className = 'status-inline';
+  when.append(status);
+  details.append(el('strong', job.title), when, metrics);
+  renderCardMetrics(metrics, post || { media: job.media });
+  if (job.error) details.append(el('p', job.error));
+  const step = job.status === 'reply' ? 'pending' : job.status;
+  const label = job.status === 'sent' ? 'Sent' : (job.dmAt ? 'DM sent · Reply ' : 'DM ') + step;
+  row.append(cover, details, el('span', label));
+  if (rule) {
+    row.setAttribute('aria-label', `${job.title}, ${label}. Open automation`);
+    const chevron = el('i', '');
+    chevron.dataset.icon = 'right';
+    row.append(chevron);
+    icons(row);
+    row.onclick = () => {
+      select(rule, rule.media !== selected);
+      showView('rules');
+    };
+  }
+  return row;
+}
+
+// Rows arrive 30 at a time, newest first. Without a search the first page comes with the state.
+function showActivity(rows, next, append = false) {
+  const query = activitySearch.value.trim();
+  if (!append) historyList.replaceChildren();
+  for (const job of rows) historyList.append(activityRow(job));
+  activityPage.next = next;
+  historyList.hidden = !historyList.childElementCount && !!query;
+  if (!historyList.childElementCount && !query) {
     const empty = el('div', '');
     empty.className = 'empty-history';
     const icon = el('i', '');
@@ -321,55 +367,65 @@ function renderActivity() {
     empty.append(icon, el('h2', 'No matches yet'),
       el('p', 'When a comment matches a keyword, you’ll see its delivery status here.'));
     icons(empty);
-    history.append(empty);
+    historyList.append(empty);
   }
-  // Thumbnails come from the post picker's first page. Load it once if Activity opens first.
-  if (activity.length && !posts.size && state.username && !postsRequested && !$('#activity').hidden) {
-    postsRequested = true;
-    loadPosts().then(renderActivity);
+  const status = $('#activityStatus');
+  status.className = '';
+  status.textContent = query && !historyList.childElementCount ? `No activity matches “${query}”.` : '';
+  $('#activityEnd').replaceChildren();
+  nearEnd();
+}
+
+function renderActivity() {
+  const { queued, matches } = state;
+  $('#queue').textContent = `${queued} queued · ${matches} ${matches === 1 ? 'match' : 'matches'} in the past eight days`;
+  activitySearch.closest('.library-tools').hidden = !matches;
+  if (activitySearch.value.trim()) return loadActivity();
+  activityPage.seq++;
+  activityPage.loading = false;
+  showActivity(state.activity, state.activityNext);
+}
+
+async function loadActivity(more = false) {
+  if (more && (!activityPage.next || activityPage.loading)) return;
+  const seq = ++activityPage.seq;
+  activityPage.loading = true;
+  const params = new URLSearchParams();
+  const query = activitySearch.value.trim();
+  if (query) params.set('q', query);
+  if (more) {
+    params.set('before', activityPage.next);
+    $('#activityEnd').replaceChildren(loader());
   }
-  const pending = $('#reloadPosts').disabled;
-  for (const job of activity) {
-    const rule = state.rules.find(r => r.media === job.media);
-    const row = el(rule ? 'button' : 'article', '');
-    row.className = 'activity-row';
-    const cover = el('span', '');
-    cover.setAttribute('aria-hidden', 'true');
-    const post = posts.get(job.media);
-    if (pending && !post) {
-      cover.className = 'cover';
-      cover.append(loader(true));
-    } else renderCover(cover, post || { type: 'Reel' });
-    const details = el('div', '');
-    const when = el('small', time(job.created));
-    when.append(el('span', ' · Comment ' + job.comment));
-    const metrics = el('span', '');
-    const status = el('span', ' · ' + (job.status === 'sent' ? 'Sent' : job.dmAt ? 'Reply ' + (job.status === 'reply' ? 'pending' : job.status) : 'DM ' + job.status));
-    status.className = 'status-inline';
-    when.append(status);
-    details.append(el('strong', job.title), when, metrics);
-    renderCardMetrics(metrics, post || { media: job.media });
-    if (job.error) details.append(el('p', job.error));
-    const step = job.status === 'reply' ? 'pending' : job.status;
-    const label = job.status === 'sent' ? 'Sent' : (job.dmAt ? 'DM sent · Reply ' : 'DM ') + step;
-    row.append(cover, details, el('span', label));
-    if (rule) {
-      row.setAttribute('aria-label', `${job.title}, ${label}. Open automation`);
-      const chevron = el('i', '');
-      chevron.dataset.icon = 'right';
-      row.append(chevron);
-      icons(row);
-      row.onclick = () => {
-        select(rule, rule.media !== selected);
-        showView('rules');
-      };
+  historyList.ariaBusy = 'true';
+  try {
+    const page = await api('activity?' + params);
+    if (seq !== activityPage.seq) return;
+    remember(page.posts);
+    showActivity(page.activity, page.next, more);
+  } catch (error) {
+    if (seq !== activityPage.seq) return;
+    $('#activityEnd').replaceChildren();
+    $('#activityStatus').className = 'error';
+    $('#activityStatus').textContent = error.message;
+  } finally {
+    if (seq === activityPage.seq) {
+      activityPage.loading = false;
+      historyList.ariaBusy = 'false';
+      nearEnd();
     }
-    history.append(row);
   }
 }
 
+let searchTimer;
+activitySearch.oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => activitySearch.value.trim() ? loadActivity() : renderActivity(), 200);
+};
+
 async function load() {
   state = await api('state');
+  remember(state.posts);
   $('#workspace').hidden = false;
   $('#login').hidden = true;
   $('#account span').textContent = $('#account').dataset.tip = state.username ? '@' + state.username : 'Account';
@@ -383,7 +439,7 @@ async function load() {
   renderRules();
   renderActivity();
   if (!history.state) history.replaceState({ view: 'rules', list: false, selected }, '');
-  if (!$('#library').hidden && posts.size) renderPosts();
+  for (const card of grid.querySelectorAll('.post-card')) cardAction(card);
 }
 
 function showView(view, browsing = false, record = true) {
@@ -476,8 +532,7 @@ function restoreView(page) {
   const { view = 'rules', list, selected: id } = page || {};
   if (view === 'library' && state.username) {
     showView('library', false, false);
-    if (posts.size) renderPosts();
-    else loadPosts();
+    if (!grid.querySelector('.post-card')) loadPosts();
     return;
   }
   const rule = state.rules.find(r => r.media === id);
@@ -518,11 +573,11 @@ $('#refresh').onclick = () => submit($('#refresh'), load);
 $('#add').onclick = browsePosts;
 for (const close of document.querySelectorAll('.close')) close.onclick = () => close.closest('dialog').close();
 
-const posts = new Map();
 const search = $('#postSearch');
 const grid = $('#postGrid');
 const libraryStatus = $('#libraryStatus');
-let after;
+const library = { next: null, loading: false, seq: 0, indexing: false, indexed: 0 };
+let indexTimer;
 
 function renderCover(element, post) {
   element.className = 'cover';
@@ -543,9 +598,27 @@ function renderCover(element, post) {
   img.alt = '';
   img.loading = 'lazy';
   img.referrerPolicy = 'no-referrer';
-  img.onerror = () => img.remove();
+  img.onerror = () => {
+    img.remove();
+    freshThumbnail(post).then(thumbnail => {
+      if (thumbnail && thumbnail !== post.thumbnail && element.isConnected) renderCover(element, { ...post, thumbnail });
+    });
+  };
   img.src = post.thumbnail;
   element.append(img);
+}
+
+// Instagram's image links expire. Ask for a fresh one once per post.
+const thumbnails = new Map();
+function freshThumbnail(post) {
+  if (!post.media || state.demo) return Promise.resolve(null);
+  if (!thumbnails.has(post.media)) {
+    thumbnails.set(post.media, api('thumbnail?media=' + encodeURIComponent(post.media)).then(({ thumbnail }) => {
+      if (thumbnail && posts.has(post.media)) posts.get(post.media).thumbnail = thumbnail;
+      return thumbnail;
+    }, () => null));
+  }
+  return thumbnails.get(post.media);
 }
 
 function describe(post) {
@@ -553,10 +626,6 @@ function describe(post) {
   return Number.isFinite(date.getTime())
     ? post.type + ' · ' + date.toLocaleDateString(undefined, { dateStyle: 'medium' })
     : post.type + ' · ' + post.media;
-}
-
-function shortcode(url) {
-  return url?.match(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\/(?:reels?|p|tv)\/([\w-]+)/i)?.[1];
 }
 
 const cardMetrics = [['views', 'play', 'views'], ['likes', 'heart', 'likes'], ['comments', 'comment', 'comments']];
@@ -606,32 +675,95 @@ function renderCardMetrics(node, post) {
   cardObserver.observe(node);
 }
 
-function renderPosts() {
-  const code = shortcode(search.value.trim());
-  const query = search.value.trim().toLowerCase();
-  const rules = new Map(state.rules.map(rule => [rule.media, rule]));
-  cardObserver.disconnect();
-  grid.replaceChildren();
-  for (const post of posts.values()) {
-    const match = code ? shortcode(post.link) === code
-      : [post.caption, post.title, post.link, post.media].some(value => value?.toLowerCase().includes(query));
-    if (!match) continue;
-    const rule = rules.get(post.media);
-    const card = $('#postCard').content.firstElementChild.cloneNode(true);
-    card.dataset.media = post.media;
-    renderCover(card.querySelector('.cover'), post);
-    card.querySelector('strong').textContent = post.title;
-    card.querySelector('.post-type').textContent = post.type;
-    card.querySelector('.post-date').textContent = day(post.date);
-    renderCardMetrics(card.querySelector('.post-metrics'), post);
-    card.querySelector('.post-action').textContent = rule
-      ? `Edit “${rule.keyword}”${rule.enabled ? '' : ' · Paused'}` : '+ Add automation';
-    card.onclick = () => edit(rule, post);
-    grid.append(card);
-  }
+function postCard(post) {
+  const card = $('#postCard').content.firstElementChild.cloneNode(true);
+  card.dataset.media = post.media;
+  renderCover(card.querySelector('.cover'), post);
+  card.querySelector('strong').textContent = post.title;
+  card.querySelector('.post-type').textContent = post.type;
+  card.querySelector('.post-date').textContent = day(post.date);
+  renderCardMetrics(card.querySelector('.post-metrics'), post);
+  card.onclick = () => edit(state.rules.find(r => r.media === post.media), posts.get(post.media));
+  cardAction(card);
+  return card;
+}
+
+function cardAction(card) {
+  const rule = state.rules.find(r => r.media === card.dataset.media);
+  card.querySelector('.post-action').textContent = rule
+    ? `Edit “${rule.keyword}”${rule.enabled ? '' : ' · Paused'}` : '+ Add automation';
+}
+
+function libraryEnd() {
+  clearTimeout(indexTimer);
+  const query = search.value.trim();
+  const end = $('#postsEnd');
+  end.replaceChildren();
   libraryStatus.className = '';
-  libraryStatus.textContent = grid.childElementCount ? '' : posts.size
-    ? 'No match in the posts loaded so far.' : 'No published posts found. Refresh after publishing a video.';
+  libraryStatus.textContent = grid.childElementCount ? '' : query
+    ? library.indexing ? `No match yet. Still indexing older posts (${library.indexed} so far)…` : `No posts match “${query}”.`
+    : library.indexing ? 'Indexing your posts…' : 'No published posts found. Refresh after publishing a video.';
+  // Older posts are still being indexed: say so at the end, and check again shortly.
+  if (!library.next && library.indexing && !$('#library').hidden) {
+    if (grid.childElementCount) {
+      end.append(loader(), el('p', `Indexing older posts · ${library.indexed} so far`));
+    }
+    indexTimer = setTimeout(() => !$('#library').hidden && loadPosts({ resume: true }), 3000);
+  }
+  nearEnd();
+}
+
+// One page at a time, newest first. Search runs on the server across every indexed post.
+// resume continues after the last card, for posts indexed since that page arrived.
+async function loadPosts({ more = false, resume = false, refresh = false } = {}) {
+  if (more && (!library.next || library.loading)) return;
+  clearTimeout(indexTimer);
+  const seq = ++library.seq;
+  library.loading = true;
+  const query = search.value.trim();
+  const last = posts.get(grid.lastElementChild?.dataset.media);
+  const append = more || (resume && !!last);
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  if (more) params.set('after', library.next);
+  else if (append) params.set('after', last.date + '|' + last.media);
+  if (refresh) params.set('refresh', '1');
+  if (more) $('#postsEnd').replaceChildren(loader());
+  if (!append && !resume && !grid.querySelector('.post-card')) {
+    const block = el('div', '');
+    block.className = 'grid-loading';
+    block.append(loader());
+    grid.replaceChildren(block);
+    libraryStatus.className = 'visually-hidden';
+    libraryStatus.textContent = 'Loading posts…';
+  }
+  $('#reloadPosts').disabled = !append;
+  grid.ariaBusy = 'true';
+  try {
+    const page = await api('media?' + params);
+    if (seq !== library.seq) return;
+    remember(page.posts);
+    if (!append) {
+      cardObserver.disconnect();
+      grid.replaceChildren();
+    }
+    for (const post of page.posts) grid.append(postCard(post));
+    Object.assign(library, { next: page.next, indexing: page.indexing, indexed: page.indexed });
+    libraryEnd();
+  } catch (error) {
+    if (seq !== library.seq) return;
+    grid.querySelector('.grid-loading')?.remove();
+    $('#postsEnd').replaceChildren();
+    libraryStatus.className = 'error';
+    libraryStatus.textContent = error.message;
+  } finally {
+    if (seq === library.seq) {
+      library.loading = false;
+      grid.ariaBusy = 'false';
+      $('#reloadPosts').disabled = false;
+      nearEnd();
+    }
+  }
 }
 
 function browsePosts() {
@@ -640,40 +772,25 @@ function browsePosts() {
   loadPosts();
 }
 
-async function loadPosts(older = false) {
-  if ($('#reloadPosts').disabled) return;
-  $('#reloadPosts').disabled = $('#more').disabled = true;
-  if (!older) {
-    posts.clear();
-    grid.replaceChildren();
-    after = null;
-    $('#more').hidden = true;
-  }
-  libraryStatus.className = older ? '' : 'visually-hidden';
-  libraryStatus.textContent = older ? 'Loading older posts…' : 'Loading posts…';
-  if (!older) {
-    const block = el('div', '');
-    block.className = 'grid-loading';
-    block.append(loader());
-    grid.append(block);
-  }
-  try {
-    const page = await api('media' + (after ? '?after=' + encodeURIComponent(after) : ''));
-    for (const post of page.posts) posts.set(post.media, post);
-    after = page.next;
-    renderPosts();
-  } catch (error) {
-    libraryStatus.className = 'error';
-    libraryStatus.textContent = error.message;
-  } finally {
-    $('#more').hidden = !after;
-    $('#reloadPosts').disabled = $('#more').disabled = false;
-  }
+// Load the next page as the end of a list comes within 600px, including after a short
+// page leaves the end on screen, where the observer wouldn't fire again.
+const ends = [[$('#postsEnd'), $('#library'), () => loadPosts({ more: true })],
+  [$('#activityEnd'), $('#activity'), () => loadActivity(true)]];
+const endObserver = new IntersectionObserver(nearEnd, { rootMargin: '0px 0px 600px' });
+for (const [end] of ends) endObserver.observe(end);
+function nearEnd() {
+  requestAnimationFrame(() => {
+    for (const [end, section, next] of ends) {
+      if (!section.hidden && end.getBoundingClientRect().top < innerHeight + 600) next();
+    }
+  });
 }
 
-search.oninput = renderPosts;
-$('#more').onclick = () => loadPosts(true);
-$('#reloadPosts').onclick = () => loadPosts();
+search.oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => loadPosts(), 200);
+};
+$('#reloadPosts').onclick = () => loadPosts({ refresh: true });
 $('#manual').onclick = () => edit();
 
 const form = $('#editForm');

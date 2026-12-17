@@ -180,20 +180,28 @@
           <div class="library-tools">
             <div class="search-field">
               <i data-icon="search"></i>
-              <input type="search" id="postSearch" aria-label="Search loaded posts by caption, URL or ID" placeholder="Search posts…">
+              <input type="search" id="postSearch" aria-label="Search all posts by caption, URL or ID" placeholder="Search posts…">
             </div>
             <button id="manual" class="outline">Enter media ID</button>
           </div>
           <p id="libraryStatus" role="status"></p>
           <div id="postGrid"></div>
-          <button id="more" class="outline" hidden>Load older posts</button>
+          <div class="list-end" id="postsEnd"></div>
         </section>
         <section id="activity" hidden>
           <div class="heading">
             <div><h1>Activity</h1><p id="queue"></p></div>
             <button id="refresh" class="outline"><i data-icon="refresh"></i>Refresh</button>
           </div>
+          <div class="library-tools">
+            <div class="search-field">
+              <i data-icon="search"></i>
+              <input type="search" id="activitySearch" aria-label="Search activity by post, comment ID or status" placeholder="Search activity…">
+            </div>
+          </div>
+          <p id="activityStatus" role="status"></p>
           <div class="panel" id="history"></div>
+          <div class="list-end" id="activityEnd"></div>
         </section>
       </div>
     </div>
