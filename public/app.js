@@ -11,6 +11,22 @@ const time = value => {
     ...(date.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
   });
 };
+// The loader: three marks that each variant animates. Hidden for the first 300ms.
+function loader(mini = false) {
+  const node = el('span', '');
+  node.className = mini ? 'loader mini' : 'loader';
+  node.setAttribute('aria-hidden', 'true');
+  node.append(el('i', ''), el('i', ''), el('i', ''));
+  return node;
+}
+// “Dec 5”, with the year only when it isn't this year.
+function day(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, {
+    month: 'short', day: 'numeric', ...(date.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
+  });
+}
 const count = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
 let state, selected, timer, postsRequested;
@@ -184,8 +200,8 @@ async function loadStats(media) {
   };
   if (!stats.has(media)) {
     for (const cell of cells) {
-      cell.className = 'skeleton';
-      cell.textContent = '000';
+      cell.className = 'loading';
+      cell.replaceChildren(loader(true));
       cell.title = '';
     }
     note.hidden = true;
@@ -292,7 +308,7 @@ $('.switch').onclick = () => submit($('.switch'), async () => {
 });
 
 function renderActivity() {
-  const { activity, queued, demo } = state;
+  const { activity, queued } = state;
   $('#queue').textContent = `${queued} queued · Last 50 matches from the past eight days`;
   const history = $('#history');
   history.replaceChildren();
@@ -301,14 +317,13 @@ function renderActivity() {
     empty.className = 'empty-history';
     const icon = el('i', '');
     icon.dataset.icon = 'pulse';
-    empty.append(icon, el('h2', 'No matches yet'), el('p', demo
-      ? 'Demo comments are previews and won’t appear in activity.'
-      : 'When a comment matches a keyword, you’ll see its delivery status here.'));
+    empty.append(icon, el('h2', 'No matches yet'),
+      el('p', 'When a comment matches a keyword, you’ll see its delivery status here.'));
     icons(empty);
     history.append(empty);
   }
   // Thumbnails come from the post picker's first page. Load it once if Activity opens first.
-  if (activity.length && !posts.size && !demo && state.username && !postsRequested && !$('#activity').hidden) {
+  if (activity.length && !posts.size && state.username && !postsRequested && !$('#activity').hidden) {
     postsRequested = true;
     loadPosts().then(renderActivity);
   }
@@ -320,12 +335,19 @@ function renderActivity() {
     const cover = el('span', '');
     cover.setAttribute('aria-hidden', 'true');
     const post = posts.get(job.media);
-    if (pending && !post) cover.className = 'cover skeleton';
-    else renderCover(cover, post || { type: 'Reel' });
+    if (pending && !post) {
+      cover.className = 'cover';
+      cover.append(loader(true));
+    } else renderCover(cover, post || { type: 'Reel' });
     const details = el('div', '');
     const when = el('small', time(job.created));
     when.append(el('span', ' · Comment ' + job.comment));
-    details.append(el('strong', job.title), when);
+    const metrics = el('span', '');
+    const status = el('span', ' · ' + (job.status === 'sent' ? 'Sent' : job.dmAt ? 'Reply ' + (job.status === 'reply' ? 'pending' : job.status) : 'DM ' + job.status));
+    status.className = 'status-inline';
+    when.append(status);
+    details.append(el('strong', job.title), when, metrics);
+    renderCardMetrics(metrics, post || { media: job.media });
     if (job.error) details.append(el('p', job.error));
     const step = job.status === 'reply' ? 'pending' : job.status;
     const label = job.status === 'sent' ? 'Sent' : (job.dmAt ? 'DM sent · Reply ' : 'DM ') + step;
@@ -507,6 +529,13 @@ function renderCover(element, post) {
   const glyph = el('i', '');
   glyph.dataset.icon = post.type === 'Post' ? 'photo' : 'reel';
   element.append(glyph);
+  // Type and date chips, for layouts that show them on the thumbnail.
+  const chip = el('span', '');
+  chip.className = 'cover-type';
+  chip.dataset.icon = post.type === 'Post' ? 'photo' : 'reel';
+  const date = el('span', day(post.date));
+  date.className = 'cover-date';
+  element.append(chip, date);
   icons(element);
   if (!post.thumbnail) return;
   const img = new Image();
@@ -535,19 +564,21 @@ function fillCardMetrics(node, data) {
   node.className = 'post-metrics';
   node.replaceChildren();
   const spoken = [];
+  // Always show all three. A metric Instagram doesn't return reads “—”.
   for (const [key, icon, label] of cardMetrics) {
     const value = data[key];
-    if (!Number.isFinite(value)) continue;
-    const item = el('span', count.format(value));
+    const known = Number.isFinite(value);
+    const item = el('span', known ? count.format(value) : '—');
     const glyph = el('i', '');
     glyph.dataset.icon = icon;
     item.prepend(glyph);
+    item.title = known ? value.toLocaleString() + ' ' + label
+      : key === 'views' ? 'Views need the insights permission' : 'Not available';
     node.append(item);
-    spoken.push(value.toLocaleString() + ' ' + label);
+    spoken.push(known ? value.toLocaleString() + ' ' + label : label + ' not available');
   }
   icons(node);
   node.setAttribute('aria-label', spoken.join(', '));
-  node.hidden = !spoken.length;
 }
 
 // Likes and comments arrive with the post list. Views are fetched as each card
@@ -556,8 +587,8 @@ const cardObserver = new IntersectionObserver(entries => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue;
     cardObserver.unobserve(entry.target);
-    const node = entry.target.querySelector('.post-metrics');
-    const post = posts.get(entry.target.dataset.media);
+    const node = entry.target;
+    const post = posts.get(node.dataset.media) || { media: node.dataset.media };
     if (!insights && !stats.has(post.media)) { fillCardMetrics(node, post); continue; }
     fetchStats(post.media).then(data => {
       if (node.isConnected) fillCardMetrics(node, data.error ? post : { ...post, ...data,
@@ -567,10 +598,11 @@ const cardObserver = new IntersectionObserver(entries => {
 }, { rootMargin: '200px 0px' });
 
 function renderCardMetrics(node, post) {
-  if (!insights && !stats.has(post.media)) return fillCardMetrics(node, post);
-  node.className = 'post-metrics skeleton';
-  node.textContent = '000';
-  cardObserver.observe(node.closest('.post-card'));
+  node.dataset.media = post.media;
+  if (!insights && !stats.has(post.media) && Number.isFinite(post.likes)) return fillCardMetrics(node, post);
+  node.className = 'post-metrics loading';
+  node.replaceChildren(loader(true));
+  cardObserver.observe(node);
 }
 
 function renderPosts() {
@@ -588,7 +620,8 @@ function renderPosts() {
     card.dataset.media = post.media;
     renderCover(card.querySelector('.cover'), post);
     card.querySelector('strong').textContent = post.title;
-    card.querySelector('small').textContent = describe(post);
+    card.querySelector('.post-type').textContent = post.type;
+    card.querySelector('.post-date').textContent = day(post.date);
     renderCardMetrics(card.querySelector('.post-metrics'), post);
     card.querySelector('.post-action').textContent = rule
       ? `Edit “${rule.keyword}”${rule.enabled ? '' : ' · Paused'}` : '+ Add automation';
@@ -618,7 +651,10 @@ async function loadPosts(older = false) {
   libraryStatus.className = older ? '' : 'visually-hidden';
   libraryStatus.textContent = older ? 'Loading older posts…' : 'Loading posts…';
   if (!older) {
-    for (let i = 0; i < 4; i++) grid.append($('#postSkeleton').content.firstElementChild.cloneNode(true));
+    const block = el('div', '');
+    block.className = 'grid-loading';
+    block.append(loader());
+    grid.append(block);
   }
   try {
     const page = await api('media' + (after ? '?after=' + encodeURIComponent(after) : ''));

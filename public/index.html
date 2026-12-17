@@ -14,11 +14,8 @@
 <body class="app">
   <main>
     <div id="loading" role="status">
+      <span class="loader" aria-hidden="true"><i></i><i></i><i></i></span>
       <span class="visually-hidden">Loading workspace…</span>
-      <span class="skeleton sk-heading"></span>
-      <span class="skeleton sk-line"></span>
-      <span class="skeleton sk-line sk-short"></span>
-      <span class="skeleton sk-block"></span>
     </div>
     <form class="panel single" id="login" method="post" action="/api/login" hidden>
       <img src="/mark.svg" width="48" height="48" alt="">
@@ -211,22 +208,11 @@
   </template>
 
   <div id="tip" role="tooltip" hidden></div>
-  <template id="postSkeleton">
-    <div class="post-card panel" aria-hidden="true">
-      <span class="cover skeleton"></span>
-      <span class="post-info">
-        <span class="skeleton sk-meta"></span>
-        <span class="skeleton sk-title"></span>
-        <span class="skeleton sk-stats"></span>
-        <span class="skeleton sk-action"></span>
-      </span>
-    </div>
-  </template>
   <template id="postCard">
     <button class="post-card panel">
       <span class="cover" aria-hidden="true"></span>
       <span class="post-info">
-        <small></small>
+        <small class="post-meta"><span class="post-type"></span><span class="post-date"></span></small>
         <strong></strong>
         <span class="post-metrics"></span>
         <span class="post-action"></span>

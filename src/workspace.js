@@ -128,11 +128,23 @@ export class Workspace extends DurableObject {
         return json({ ok: true });
       }
       if (route === 'GET /api/state') {
+        const dashboard = db.dashboard();
+        // The demo shows a few sample matches so Activity isn't empty.
+        if (this.demo && !dashboard.activity.length) {
+          const now = Date.now();
+          dashboard.activity = [
+            { status: 'sent', ago: 6e5 }, { status: 'reply', ago: 54e5, dm: true },
+            { status: 'sent', ago: 9e7 }, { status: 'failed', ago: 17e7, error: 'Instagram rate limit reached (code 4).' },
+          ].map(({ status, ago, dm, error }, i) => ({
+            title: demoPosts[i].title, media: demoPosts[i].media, comment: String(17900000001 + i),
+            created: now - ago, status, error: error || null, dmAt: status === 'sent' || dm ? now - ago + 6e4 : null, due: null,
+          }));
+        }
         return json({
           demo: this.demo, username: this.demo ? 'demo.studio' : owner?.username,
           webhooks: !!(this.env.META_APP_SECRET && this.env.WEBHOOK_VERIFY_TOKEN),
           envConnectError: owner ? null : db.get('envConnectError'),
-          ...db.dashboard(),
+          ...dashboard,
         });
       }
 

@@ -292,15 +292,17 @@ Each component lists *what* to use, *how it looks*, and *how it behaves*. States
 
 ### Activity
 
-- Each row leads with the post's 44px square Instagram thumbnail. Use the photo or Reel icon when there's no thumbnail, and a skeleton while the picker's first page loads.
-- Show the date as “Dec 16, 6:35 PM”, adding the year only for earlier years. Use this format everywhere a timestamp appears. Hide the comment ID on phones.
+- Each row leads with the post's Instagram thumbnail, 56px wide and as tall as the row's text. Use the photo or Reel icon when there's no thumbnail, and the mini loader while the picker's first page loads.
+- Show the date as “Dec 16, 6:35 PM”, adding the year only for earlier years. Use this format everywhere a timestamp appears. Hide the comment ID on phones and show the status after the date instead of on the right.
 - A row whose automation still exists is a button that opens it, with a trailing chevron and a `--bg-subtle` hover. A row for a deleted automation isn't interactive.
 
 ### Post stats
 
 Under the attributes, show Views, Likes, Comments, Saves and Shares as five columns: a 17px tabular number in compact notation (“48.2K”) over a 12px tertiary label. Below 400px, space them to their content so labels don't wrap. Show “—” for a metric Instagram doesn't return. When the token lacks the insights permission, add one tertiary sentence explaining how to see views, saves and shares. The server caches stats for ten minutes.
 
-Post cards in Posts & Reels show only views, likes and comments, in one 13px row of 14px icons (play, heart, comment) with compact numbers. Leave out any metric Instagram doesn't return. Likes and comments come with the post list. Fetch views only as a card scrolls into view, show a skeleton line meanwhile, and stop fetching once the token turns out to lack the insights permission.
+Post cards in Posts & Reels show only views, likes and comments, in one 13px row of 14px icons (play, heart, comment) with compact numbers. Always show all three, and show “—” for a metric Instagram doesn't return. Activity rows show the same row under the date.
+
+A post card lays out its text as a grid: the title, then the metrics, then the action on the left with “Reel · Dec 5” in 12px `--text-tertiary` at the bottom right. The thumbnail is 76px wide and stretches to the height of the text beside it, as do Activity thumbnails (56px wide). Likes and comments come with the post list. Fetch views only as a card scrolls into view, show the mini loader meanwhile, and stop fetching once the token turns out to lack the insights permission.
 
 ### Sidebar toggle
 
@@ -377,9 +379,10 @@ Centered in its container. A 32px icon in `--text-quaternary` (or a [Screen](#si
 
 ### Loading
 
-- Under 300ms: show nothing. A flash of a spinner reads as jank.
-- Content areas get skeletons shaped like the real content, so nothing shifts when it arrives. Use the `.skeleton` class: a `--bg-muted` block with `--radius-sm` that stays invisible for the first 300ms, then pulses between full and 45% opacity every 1.6s. The pulse is the one looping animation allowed, and it stops under reduced motion. Keep the status text for screen readers with `.visually-hidden`. Size skeletons with classes (`.sk-*`), never `style` attributes, because the CSP blocks inline styles.
-- Skeletons cover the first workspace load, the Posts & Reels grid, post stats and Activity thumbnails.
+- Under 300ms, show nothing. Every loader stays invisible for its first 300ms so quick loads never flash.
+- There are no skeletons and no pulsing blocks. The one loader is `.loader`: three `--text-tertiary` dots that rise 4px in turn every 1.2s (0.15s apart), like a typing indicator. Build it with `loader()` in `app.js`. Under reduced motion the dots only fade.
+- The page loader sits in the middle of the screen with 9px dots. Content areas such as the Posts & Reels grid center a 7px version in the space the content will fill. Inline values, such as post stats, card metrics and Activity thumbnails, use `loader(true)`, a 4px mini version.
+- Keep the status text for screen readers with `.visually-hidden`.
 - Inline actions use a spinner inside the button.
 
 ### Signature moves
@@ -480,7 +483,7 @@ Pinned to **3.15.0** and loaded from jsDelivr. **Cherry-pick components. Don't u
 | Keyword entry (rule keywords) | `wa-tag-input` | Chips, paste and delete handling |
 | Copy token / URL | `wa-copy-button` | Clipboard plus feedback |
 | "3 min ago", counts, sizes | `wa-relative-time`, `wa-format-number`, `wa-format-bytes` | Locale-correct |
-| Loading placeholders | `wa-skeleton`, `wa-spinner` | Consistent shapes |
+| Loading placeholders | **Ours** (`.loader`, three dots) | Matches the DM typing indicator |
 
 Never use `wa-button`, `wa-card`, `wa-input` or `wa-dialog` next to the native versions. Two buttons that look almost the same is the fastest way to lose consistency.
 
