@@ -27,6 +27,8 @@ const paths = {
   refresh: '<path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/>',
   photo: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m3 17 4-4 4 4 5-6 5 5"/>',
   heart: '<path d="M12 20.5c-2.6-1.7-9-6-9-11.2C3 6.4 5.2 4 8 4c1.8 0 3.2 1 4 2.4C12.8 5 14.2 4 16 4c2.8 0 5 2.4 5 5.3 0 5.2-6.4 9.5-9 11.2Z"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"/><path class="pane" d="M9.5 4H6a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h3.5z" fill="currentColor" stroke="none" opacity=".35"/><path class="divider" d="M9.5 4v16"/>',
   reel: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M4 9h16M8 3l3 6m3-6 3 6m-7 3 5 3-5 3z"/>',
 };
 

@@ -2,9 +2,18 @@ import { icons } from './icons.js';
 import { matches, privateMessage } from './match.js';
 
 const $ = selector => document.querySelector(selector);
-const time = value => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }) : 'Never';
+// “Dec 16, 6:35 PM”, with the year only when it isn't this year.
+const time = value => {
+  if (!value) return 'Never';
+  const date = new Date(value);
+  return date.toLocaleString(undefined, {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    ...(date.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }),
+  });
+};
+const count = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const el = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
-let state, selected, timer;
+let state, selected, timer, postsRequested;
 
 icons(document);
 const ruleSearch = $('#ruleSearch');
@@ -145,6 +154,50 @@ function preview() {
   }
 }
 
+const stats = new Map();
+let insights = true;
+
+// One request per post, shared by the automation view and the post cards.
+function fetchStats(media) {
+  if (!stats.has(media)) {
+    stats.set(media, api('stats?media=' + encodeURIComponent(media)).then(data => {
+      if (!data.insights) insights = false;
+      return data;
+    }, error => {
+      stats.delete(media);
+      return { error: error.message };
+    }));
+  }
+  return stats.get(media);
+}
+
+async function loadStats(media) {
+  const cells = document.querySelectorAll('[data-metric]');
+  const note = $('#metricsNote');
+  const show = data => {
+    for (const cell of cells) {
+      const value = data?.[cell.dataset.metric];
+      cell.className = '';
+      cell.textContent = Number.isFinite(value) ? count.format(value) : '—';
+      cell.title = Number.isFinite(value) ? value.toLocaleString() : 'Not available';
+    }
+  };
+  if (!stats.has(media)) {
+    for (const cell of cells) {
+      cell.className = 'skeleton';
+      cell.textContent = '000';
+      cell.title = '';
+    }
+    note.hidden = true;
+  }
+  const data = await fetchStats(media);
+  if (media !== selected) return;
+  show(data);
+  note.textContent = data.error ? 'Couldn’t load post stats. ' + data.error
+    : data.insights ? '' : 'To see views, saves and shares, regenerate your token with the insights permission.';
+  note.hidden = !note.textContent;
+}
+
 function currentRule() {
   return state.rules.find(r => r.media === selected);
 }
@@ -169,6 +222,7 @@ function select(rule, reset = false) {
   $('#ruleError').textContent = rule.error || '';
   if (reset) $('#comment').value = rule.keyword;
   renderChat(rule);
+  loadStats(rule.media);
   $('.response').textContent = rule.reply;
   preview();
 }
@@ -253,13 +307,40 @@ function renderActivity() {
     icons(empty);
     history.append(empty);
   }
+  // Thumbnails come from the post picker's first page. Load it once if Activity opens first.
+  if (activity.length && !posts.size && !demo && state.username && !postsRequested && !$('#activity').hidden) {
+    postsRequested = true;
+    loadPosts().then(renderActivity);
+  }
+  const pending = $('#reloadPosts').disabled;
   for (const job of activity) {
-    const row = el('article', '');
+    const rule = state.rules.find(r => r.media === job.media);
+    const row = el(rule ? 'button' : 'article', '');
+    row.className = 'activity-row';
+    const cover = el('span', '');
+    cover.setAttribute('aria-hidden', 'true');
+    const post = posts.get(job.media);
+    if (pending && !post) cover.className = 'cover skeleton';
+    else renderCover(cover, post || { type: 'Reel' });
     const details = el('div', '');
-    details.append(el('strong', job.title), el('small', `${time(job.created)} · Comment ${job.comment}`));
+    const when = el('small', time(job.created));
+    when.append(el('span', ' · Comment ' + job.comment));
+    details.append(el('strong', job.title), when);
     if (job.error) details.append(el('p', job.error));
-    const label = job.status === 'sent' ? 'Sent' : (job.dmAt ? 'DM sent · Reply ' : 'DM ') + job.status;
-    row.append(details, el('span', label));
+    const step = job.status === 'reply' ? 'pending' : job.status;
+    const label = job.status === 'sent' ? 'Sent' : (job.dmAt ? 'DM sent · Reply ' : 'DM ') + step;
+    row.append(cover, details, el('span', label));
+    if (rule) {
+      row.setAttribute('aria-label', `${job.title}, ${label}. Open automation`);
+      const chevron = el('i', '');
+      chevron.dataset.icon = 'right';
+      row.append(chevron);
+      icons(row);
+      row.onclick = () => {
+        select(rule, rule.media !== selected);
+        showView('rules');
+      };
+    }
     history.append(row);
   }
 }
@@ -268,7 +349,7 @@ async function load() {
   state = await api('state');
   $('#workspace').hidden = false;
   $('#login').hidden = true;
-  $('#account span').textContent = $('#account').title = state.username ? '@' + state.username : 'Account';
+  $('#account span').textContent = $('#account').dataset.tip = state.username ? '@' + state.username : 'Account';
   $('#account').setAttribute('aria-label', 'Account settings ' + $('#account span').textContent);
   const warnings = [
     state.authError || (state.refreshError && 'Token refresh failed. ' + state.refreshError),
@@ -305,6 +386,58 @@ function browseRules() {
   showView('rules', true);
   submit($('#refresh'), load);
 }
+
+// Desktop sidebar. The choice is remembered. Keyboard activation toggles it without animation.
+const sidebarToggle = $('#sidebarToggle');
+function setSidebar(open, animate = true) {
+  const workspace = $('#workspace');
+  workspace.classList.toggle('instant', !animate);
+  workspace.classList.toggle('collapsed', !open);
+  sidebarToggle.setAttribute('aria-expanded', open);
+  sidebarToggle.ariaLabel = sidebarToggle.dataset.tip = open ? 'Hide sidebar' : 'Show sidebar';
+  hideTip();
+  try { localStorage.setItem('sidebar', open ? 'open' : 'closed'); } catch {}
+  if (!animate) requestAnimationFrame(() => requestAnimationFrame(() => workspace.classList.remove('instant')));
+}
+// Rail tooltips, in one fixed element so the sidebar's overflow can't clip them.
+// The first one waits 300ms. Moving to a neighbour within 500ms shows it at once.
+const tip = $('#tip');
+let tipTimer, tipShownAt = 0;
+function hideTip() {
+  clearTimeout(tipTimer);
+  if (!tip.hidden) tipShownAt = Date.now();
+  tip.hidden = true;
+}
+function showTip(target) {
+  const inRail = $('#workspace').classList.contains('collapsed') || target === sidebarToggle;
+  if (!inRail || !matchMedia(desktop).matches) return;
+  clearTimeout(tipTimer);
+  const warm = !tip.hidden || Date.now() - tipShownAt < 500;
+  tipTimer = setTimeout(() => {
+    tip.replaceChildren(target.dataset.tip);
+    const box = target.getBoundingClientRect();
+    const below = target.dataset.tipSide === 'below';
+    tip.classList.toggle('below', below);
+    tip.style.left = (below ? box.left : box.right + 10) + 'px';
+    tip.style.top = (below ? box.bottom + 8 : box.top + box.height / 2) + 'px';
+    tip.classList.toggle('instant', warm);
+    tip.hidden = false;
+  }, warm ? 0 : 300);
+}
+for (const target of document.querySelectorAll('#workspace [data-tip]')) {
+  target.addEventListener('pointerenter', event => event.pointerType === 'mouse' && showTip(target));
+  target.addEventListener('pointerleave', hideTip);
+  target.addEventListener('focus', () => target.matches(':focus-visible') && showTip(target));
+  target.addEventListener('blur', hideTip);
+  target.addEventListener('click', hideTip);
+}
+
+const desktop = '(width > 760px) and ((height > 500px) or (width > 960px) or (not (pointer: coarse)))';
+let sidebarOpen = true;
+try { sidebarOpen = localStorage.getItem('sidebar') !== 'closed'; } catch {}
+setSidebar(sidebarOpen, false);
+matchMedia(desktop).addEventListener('change', () => setSidebar(sidebarToggle.ariaExpanded === 'true', false));
+sidebarToggle.onclick = event => setSidebar(sidebarToggle.ariaExpanded !== 'true', event.detail > 0);
 
 for (const tab of document.querySelectorAll('nav button')) {
   tab.onclick = () => {
@@ -396,10 +529,55 @@ function shortcode(url) {
   return url?.match(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\/(?:reels?|p|tv)\/([\w-]+)/i)?.[1];
 }
 
+const cardMetrics = [['views', 'play', 'views'], ['likes', 'heart', 'likes'], ['comments', 'comment', 'comments']];
+
+function fillCardMetrics(node, data) {
+  node.className = 'post-metrics';
+  node.replaceChildren();
+  const spoken = [];
+  for (const [key, icon, label] of cardMetrics) {
+    const value = data[key];
+    if (!Number.isFinite(value)) continue;
+    const item = el('span', count.format(value));
+    const glyph = el('i', '');
+    glyph.dataset.icon = icon;
+    item.prepend(glyph);
+    node.append(item);
+    spoken.push(value.toLocaleString() + ' ' + label);
+  }
+  icons(node);
+  node.setAttribute('aria-label', spoken.join(', '));
+  node.hidden = !spoken.length;
+}
+
+// Likes and comments arrive with the post list. Views are fetched as each card
+// scrolls into view, and not at all once Instagram says the token lacks the insights permission.
+const cardObserver = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    cardObserver.unobserve(entry.target);
+    const node = entry.target.querySelector('.post-metrics');
+    const post = posts.get(entry.target.dataset.media);
+    if (!insights && !stats.has(post.media)) { fillCardMetrics(node, post); continue; }
+    fetchStats(post.media).then(data => {
+      if (node.isConnected) fillCardMetrics(node, data.error ? post : { ...post, ...data,
+        likes: data.likes ?? post.likes, comments: data.comments ?? post.comments });
+    });
+  }
+}, { rootMargin: '200px 0px' });
+
+function renderCardMetrics(node, post) {
+  if (!insights && !stats.has(post.media)) return fillCardMetrics(node, post);
+  node.className = 'post-metrics skeleton';
+  node.textContent = '000';
+  cardObserver.observe(node.closest('.post-card'));
+}
+
 function renderPosts() {
   const code = shortcode(search.value.trim());
   const query = search.value.trim().toLowerCase();
   const rules = new Map(state.rules.map(rule => [rule.media, rule]));
+  cardObserver.disconnect();
   grid.replaceChildren();
   for (const post of posts.values()) {
     const match = code ? shortcode(post.link) === code
@@ -411,6 +589,7 @@ function renderPosts() {
     renderCover(card.querySelector('.cover'), post);
     card.querySelector('strong').textContent = post.title;
     card.querySelector('small').textContent = describe(post);
+    renderCardMetrics(card.querySelector('.post-metrics'), post);
     card.querySelector('.post-action').textContent = rule
       ? `Edit “${rule.keyword}”${rule.enabled ? '' : ' · Paused'}` : '+ Add automation';
     card.onclick = () => edit(rule, post);
@@ -436,8 +615,11 @@ async function loadPosts(older = false) {
     after = null;
     $('#more').hidden = true;
   }
-  libraryStatus.className = '';
+  libraryStatus.className = older ? '' : 'visually-hidden';
   libraryStatus.textContent = older ? 'Loading older posts…' : 'Loading posts…';
+  if (!older) {
+    for (let i = 0; i < 4; i++) grid.append($('#postSkeleton').content.firstElementChild.cloneNode(true));
+  }
   try {
     const page = await api('media' + (after ? '?after=' + encodeURIComponent(after) : ''));
     for (const post of page.posts) posts.set(post.media, post);

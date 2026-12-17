@@ -116,6 +116,7 @@ The token definitions live at the top of `public/style.css`. Keep this reference
   --keyline: inset 0 0 0 1px var(--border);
   --dur-switch: 180ms;
   --dur-drawer: 400ms;
+  --dur-sidebar: 300ms;
 }
 
 :root[data-theme="dark"] {
@@ -289,6 +290,34 @@ Each component lists *what* to use, *how it looks*, and *how it behaves*. States
 - On phones, show the keyword below the title and a trailing chevron in a 68px row. Include error or paused text when relevant. Let people search by name or keyword.
 - On desktop, use 35px sidebar rows with 13px titles and a muted selection background. Increase them to 44px on touch screens. Truncate long titles in the list and wrap them in the document.
 
+### Activity
+
+- Each row leads with the post's 44px square Instagram thumbnail. Use the photo or Reel icon when there's no thumbnail, and a skeleton while the picker's first page loads.
+- Show the date as “Dec 16, 6:35 PM”, adding the year only for earlier years. Use this format everywhere a timestamp appears. Hide the comment ID on phones.
+- A row whose automation still exists is a button that opens it, with a trailing chevron and a `--bg-subtle` hover. A row for a deleted automation isn't interactive.
+
+### Post stats
+
+Under the attributes, show Views, Likes, Comments, Saves and Shares as five columns: a 17px tabular number in compact notation (“48.2K”) over a 12px tertiary label. Below 400px, space them to their content so labels don't wrap. Show “—” for a metric Instagram doesn't return. When the token lacks the insights permission, add one tertiary sentence explaining how to see views, saves and shares. The server caches stats for ten minutes.
+
+Post cards in Posts & Reels show only views, likes and comments, in one 13px row of 14px icons (play, heart, comment) with compact numbers. Leave out any metric Instagram doesn't return. Likes and comments come with the post list. Fetch views only as a card scrolls into view, show a skeleton line meanwhile, and stop fetching once the token turns out to lack the insights permission.
+
+### Sidebar toggle
+
+On desktop, one 32px icon button (`sidebar` icon, `--text-tertiary`) sits in the main surface's top-left corner, beside the breadcrumb, and rides the surface's edge in both states. The toolbar keeps 60px of left padding and Posts & Reels and Activity keep 56px at the top to make room for it. Closing collapses the sidebar to a 56px icon rail instead of hiding it:
+
+- The logo stays top left. Every icon stays exactly where it was while the surface slides over the sidebar and the labels fade.
+- The rail shows Posts & Reels, Activity, then Automations (the current section gets the `--bg-muted` selection), with the account at the bottom. The automation list and search fade out and become `visibility: hidden`.
+- Rail buttons are 36px wide with the usual `--bg-subtle` hover. Hovering or focusing one shows a tooltip to its right: a single fixed `#tip` element on `--surface-raised` with `--shadow-menu` and 12px text. The first tooltip waits 300ms, and moving to a neighbour within 500ms shows it at once.
+- The toggle stays outside the rail and never covers the logo. Its tooltip (“Hide sidebar” / “Show sidebar”) opens below it (`data-tip-side="below"`) so it doesn't cover the breadcrumb.
+- Use one icon, never a swap between two. It is the layout in miniature: a window whose filled left pane is the sidebar. As the sidebar collapses, the pane scales to 62% from its left edge and the divider moves 2.5 units left, with the sidebar's own duration and easing. Reduced motion snaps it.
+
+The choice is saved in `localStorage`. There's no keyboard shortcut. Activating the toggle with the keyboard switches instantly, without animation. Phones keep the top bar and bottom tabs, with no toggle.
+
+### Tooltip (rail)
+
+Use `data-tip` on a control. Only the sidebar toggle and the collapsed rail show tooltips, and only with a mouse or keyboard focus, never on touch.
+
 ### Badge / tag / status
 
 - **Badge:** pill, 20px tall, 8px inline padding, 12px 510, `--bg-subtle` fill with a `--ring`.
@@ -349,7 +378,8 @@ Centered in its container. A 32px icon in `--text-quaternary` (or a [Screen](#si
 ### Loading
 
 - Under 300ms: show nothing. A flash of a spinner reads as jank.
-- Content areas get skeletons (`wa-skeleton`, or a `--bg-subtle` block with `--radius-sm`) shaped like the real content, so nothing shifts when it arrives.
+- Content areas get skeletons shaped like the real content, so nothing shifts when it arrives. Use the `.skeleton` class: a `--bg-muted` block with `--radius-sm` that stays invisible for the first 300ms, then pulses between full and 45% opacity every 1.6s. The pulse is the one looping animation allowed, and it stops under reduced motion. Keep the status text for screen readers with `.visually-hidden`. Size skeletons with classes (`.sk-*`), never `style` attributes, because the CSP blocks inline styles.
+- Skeletons cover the first workspace load, the Posts & Reels grid, post stats and Activity thumbnails.
 - Inline actions use a spinner inside the button.
 
 ### Signature moves
@@ -394,8 +424,10 @@ Read `/emil-design-eng` for the full reasoning. These are the rules that are enf
 | Dialog / toast | 280ms in, 150ms out | `--ease-out` | `opacity`, `transform` |
 | Drawer / sheet | 400ms | `--ease-drawer` | `transform` |
 | Moving or reordering on screen | 250ms | `--ease-in-out` | `transform` |
+| Desktop sidebar open/close | `--dur-sidebar` (300ms) | `--ease-drawer` | `grid-template-columns`, `transform`, `opacity` |
 
 - **Never write `transition: all`.** Name the properties.
+- **The one layout exception is the desktop sidebar.** The surface widens by transitioning the grid column. The sidebar itself keeps its width while the surface slides over it and its labels fade, so nothing inside it reflows.
 - **Animate only `transform`, `opacity`, `filter` and `clip-path`.** Never animate `width`, `height`, `top` or `margin`.
 - **Never use `ease-in` on UI.** It feels late.
 - **Nothing appears from nothing:** start at `scale(0.96)` with `opacity: 0`, never at `scale(0)`.

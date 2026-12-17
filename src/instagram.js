@@ -90,7 +90,7 @@ export function instagram(token, version, page = null) {
     },
     async media(id, after) {
       const { rows, next } = await list(`${id}/media`,
-        'id,caption,permalink,media_type,thumbnail_url,media_url,timestamp', after);
+        'id,caption,permalink,media_type,thumbnail_url,media_url,timestamp,like_count,comments_count', after);
       return {
         posts: rows.filter(row => validId(row.id)).map(row => {
           const video = row.media_type === 'VIDEO';
@@ -101,9 +101,30 @@ export function instagram(token, version, page = null) {
             media: row.id, type, date: row.timestamp, link: row.permalink, caption,
             title: caption.split('\n')[0].slice(0, 80) || `${type} ${row.id}`,
             thumbnail: row.thumbnail_url || (video || reel ? undefined : row.media_url),
+            likes: Number.isFinite(row.like_count) ? row.like_count : undefined,
+            comments: Number.isFinite(row.comments_count) ? row.comments_count : undefined,
           };
         }),
         next,
+      };
+    },
+    // Likes and comments are basic fields. Views, saves and shares need the insights permission
+    // (instagram_business_manage_insights, or instagram_manage_insights on a Page token).
+    // Each metric is its own request so one unsupported metric doesn't hide the rest.
+    async stats(media) {
+      const row = await get(media, { fields: 'like_count,comments_count' });
+      const metrics = await Promise.allSettled(['views', 'saved', 'shares'].map(metric => get(`${media}/insights`, { metric })));
+      const value = result => {
+        const data = result.status === 'fulfilled' ? result.value?.data?.[0] : null;
+        const number = data?.values?.[0]?.value ?? data?.total_value?.value;
+        return Number.isFinite(number) ? number : null;
+      };
+      const [views, saves, shares] = metrics.map(value);
+      return {
+        likes: Number.isFinite(row?.like_count) ? row.like_count : null,
+        comments: Number.isFinite(row?.comments_count) ? row.comments_count : null,
+        views, saves, shares,
+        insights: !metrics.every(result => [10, 200].includes(result.reason?.code)),
       };
     },
     comments: (media, after) => list(`${media}/comments`, 'id,text,timestamp,from,parent_id,hidden', after),

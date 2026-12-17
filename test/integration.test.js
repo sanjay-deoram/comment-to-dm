@@ -55,6 +55,11 @@ async function setup(t, demo = false) {
           }
           return Response.json({ data: [latest], paging: { next: 'https://graph.instagram.com/next', cursors: { after: 'page+2=' } } });
         }
+        case '/v27.0/18001': return Response.json({ like_count: 42, comments_count: 7 });
+        case '/v27.0/18001/insights': {
+          // A token without the insights permission is rejected for every metric.
+          return Response.json({ error: { code: 10, message: 'Permission denied' } }, { status: 403 });
+        }
         case '/v27.0/200/subscribed_apps': return Response.json({ success: true });
         case '/v27.0/18001/comments':
         case '/v27.0/18009/comments':
@@ -141,6 +146,17 @@ test('private workspace, owner discovery, media picker and scheduled delivery', 
     { path: '/v27.0/300/replies', body: { message: demoPosts[0].reply } },
   ]);
   assert.equal((await get('/tick')).status, 404);
+});
+
+test('post stats show likes and comments, and flag a token without the insights permission', async t => {
+  const { get, connect, calls } = await setup(t);
+  await connect();
+  const stats = await (await get('/api/stats?media=18001')).json();
+  assert.deepEqual(stats, { likes: 42, comments: 7, views: null, saves: null, shares: null, insights: false });
+  const requests = calls.length;
+  assert.deepEqual(await (await get('/api/stats?media=18001')).json(), stats);
+  assert.equal(calls.length, requests, 'the second request is served from the cache');
+  assert.equal((await get('/api/stats?media=abc')).status, 404);
 });
 
 test('browse an older Reel, attach LINK and get new comments even years after publication', async t => {

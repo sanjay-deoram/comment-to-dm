@@ -147,6 +147,20 @@ export class Workspace extends DurableObject {
         }
         return json(await (await this.api()).media(owner.id, after));
       }
+      if (route === 'GET /api/stats' && validId(url.searchParams.get('media'))) {
+        const media = url.searchParams.get('media');
+        if (this.demo) {
+          const n = Number(media) - 18000;
+          return json({ views: 48200 / n | 0, likes: 3120 / n | 0, comments: 412 / n | 0, saves: 880 / n | 0, shares: 236 / n | 0, insights: true });
+        }
+        // Cache for ten minutes so browsing automations stays well inside Instagram's rate limits.
+        this.stats ??= new Map();
+        const cached = this.stats.get(media);
+        if (cached?.until > Date.now()) return json(cached.data);
+        const data = await (await this.api()).stats(media);
+        this.stats.set(media, { data, until: Date.now() + 600_000 });
+        return json(data);
+      }
       if (route === 'POST /api/subscribe' && !this.demo && this.env.META_APP_SECRET && this.env.WEBHOOK_VERIFY_TOKEN) {
         await (await this.api()).subscribe(owner.id);
         db.set('subscribed', true);

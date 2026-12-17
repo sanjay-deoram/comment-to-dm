@@ -13,7 +13,13 @@
 </head>
 <body class="app">
   <main>
-    <p id="loading" role="status">Loading workspace…</p>
+    <div id="loading" role="status">
+      <span class="visually-hidden">Loading workspace…</span>
+      <span class="skeleton sk-heading"></span>
+      <span class="skeleton sk-line"></span>
+      <span class="skeleton sk-line sk-short"></span>
+      <span class="skeleton sk-block"></span>
+    </div>
     <form class="panel single" id="login" method="post" action="/api/login" hidden>
       <img src="/mark.svg" width="48" height="48" alt="">
       <h1>Open your workspace</h1>
@@ -23,12 +29,13 @@
       <button class="primary">Sign in</button>
     </form>
     <div hidden id="workspace">
-      <aside>
-        <a href="/" class="brand"><img src="/mark.svg" alt="" width="23" height="23">Comment to DM</a>
+      <button id="sidebarToggle" aria-controls="sidebar" aria-expanded="true" aria-label="Hide sidebar" data-tip="Hide sidebar" data-tip-side="below"><i data-icon="sidebar"></i></button>
+      <aside id="sidebar">
+        <a href="/" class="brand"><img src="/mark.svg" alt="" width="23" height="23"><span>Comment to DM</span></a>
         <nav aria-label="Workspace">
-          <button data-view="rules" aria-pressed="true"><i data-icon="flow"></i>Automations</button>
-          <button data-view="library" aria-pressed="false"><i data-icon="reel"></i>Posts &amp; Reels</button>
-          <button data-view="activity" aria-pressed="false"><i data-icon="pulse"></i>Activity</button>
+          <button data-view="rules" aria-pressed="true" data-tip="Automations"><i data-icon="flow"></i><span>Automations</span></button>
+          <button data-view="library" aria-pressed="false" data-tip="Posts &amp; Reels"><i data-icon="reel"></i><span>Posts &amp; Reels</span></button>
+          <button data-view="activity" aria-pressed="false" data-tip="Activity"><i data-icon="pulse"></i><span>Activity</span></button>
         </nav>
         <section class="directory" aria-label="Automation list">
           <div class="menu-heading">
@@ -42,7 +49,7 @@
           <div id="list"></div>
           <p id="no-results" hidden>No matching automations.</p>
         </section>
-        <button id="account"><i data-icon="instagram"></i><span></span><i data-icon="down"></i></button>
+        <button id="account" data-tip="Account"><i data-icon="instagram"></i><span></span><i data-icon="down"></i></button>
       </aside>
       <div id="warning" role="status" hidden></div>
       <div class="surface">
@@ -90,6 +97,14 @@
                   <div><dt><i data-icon="comment"></i>Keyword</dt><dd><code id="keyword"></code></dd></div>
                   <div><dt><i data-icon="link"></i>Resource</dt><dd><a id="resource" target="_blank" rel="noreferrer"></a></dd></div>
                 </dl>
+                <ul id="metrics" aria-label="Post performance">
+                  <li><span data-metric="views"></span>Views</li>
+                  <li><span data-metric="likes"></span>Likes</li>
+                  <li><span data-metric="comments"></span>Comments</li>
+                  <li><span data-metric="saves"></span>Saves</li>
+                  <li><span data-metric="shares"></span>Shares</li>
+                </ul>
+                <p id="metricsNote" hidden></p>
                 <p id="stats" hidden></p>
                 <p id="ruleError" class="error" role="alert"></p>
                 <section class="preview" aria-labelledby="testHeading">
@@ -195,12 +210,25 @@
     </button>
   </template>
 
+  <div id="tip" role="tooltip" hidden></div>
+  <template id="postSkeleton">
+    <div class="post-card panel" aria-hidden="true">
+      <span class="cover skeleton"></span>
+      <span class="post-info">
+        <span class="skeleton sk-meta"></span>
+        <span class="skeleton sk-title"></span>
+        <span class="skeleton sk-stats"></span>
+        <span class="skeleton sk-action"></span>
+      </span>
+    </div>
+  </template>
   <template id="postCard">
     <button class="post-card panel">
       <span class="cover" aria-hidden="true"></span>
       <span class="post-info">
         <small></small>
         <strong></strong>
+        <span class="post-metrics"></span>
         <span class="post-action"></span>
       </span>
     </button>

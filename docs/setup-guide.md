@@ -99,6 +99,8 @@ Until your app is published in Step 7, Meta only lets it work with accounts you'
 
 Your token starts with `EAA` (Unified login) or `IG` (older apps). Both work, and you never have to generate it again.
 
+**Optional: views, saves and shares.** Each automation shows likes and comments for its post. To also see views, saves and shares, add the insights permission (`instagram_business_manage_insights`, or `instagram_manage_insights` for a Facebook Page token) before you generate the token. If you added it later, generate a new token and paste it in again. Without it, those three show “—”.
+
 > 🔒 **Keep this token private.** Paste it only into your dashboard. Never put it in a chat, a GitHub issue, a screenshot or your code.
 
 ---
