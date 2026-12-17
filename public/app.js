@@ -315,7 +315,7 @@ $('.switch').onclick = () => submit($('.switch'), async () => {
 
 const activitySearch = $('#activitySearch');
 const historyList = $('#history');
-const activityPage = { next: null, loading: false, seq: 0 };
+const activityPage = { seq: 0 };
 
 function activityRow(job) {
   const rule = state.rules.find(r => r.media === job.media);
@@ -352,12 +352,10 @@ function activityRow(job) {
   return row;
 }
 
-// Rows arrive 30 at a time, newest first. Without a search the first page comes with the state.
-function showActivity(rows, next, append = false) {
+// Only the latest 20 rows, newest first. Without a search they come with the state.
+function showActivity(rows) {
   const query = activitySearch.value.trim();
-  if (!append) historyList.replaceChildren();
-  for (const job of rows) historyList.append(activityRow(job));
-  activityPage.next = next;
+  historyList.replaceChildren(...rows.map(activityRow));
   historyList.hidden = !historyList.childElementCount && !!query;
   if (!historyList.childElementCount && !query) {
     const empty = el('div', '');
@@ -372,8 +370,6 @@ function showActivity(rows, next, append = false) {
   const status = $('#activityStatus');
   status.className = '';
   status.textContent = query && !historyList.childElementCount ? `No activity matches “${query}”.` : '';
-  $('#activityEnd').replaceChildren();
-  nearEnd();
 }
 
 function renderActivity() {
@@ -382,38 +378,26 @@ function renderActivity() {
   activitySearch.closest('.library-tools').hidden = !matches;
   if (activitySearch.value.trim()) return loadActivity();
   activityPage.seq++;
-  activityPage.loading = false;
-  showActivity(state.activity, state.activityNext);
+  showActivity(state.activity);
 }
 
-async function loadActivity(more = false) {
-  if (more && (!activityPage.next || activityPage.loading)) return;
+async function loadActivity() {
   const seq = ++activityPage.seq;
-  activityPage.loading = true;
   const params = new URLSearchParams();
   const query = activitySearch.value.trim();
   if (query) params.set('q', query);
-  if (more) {
-    params.set('before', activityPage.next);
-    $('#activityEnd').replaceChildren(loader());
-  }
   historyList.ariaBusy = 'true';
   try {
     const page = await api('activity?' + params);
     if (seq !== activityPage.seq) return;
     remember(page.posts);
-    showActivity(page.activity, page.next, more);
+    showActivity(page.activity);
   } catch (error) {
     if (seq !== activityPage.seq) return;
-    $('#activityEnd').replaceChildren();
     $('#activityStatus').className = 'error';
     $('#activityStatus').textContent = error.message;
   } finally {
-    if (seq === activityPage.seq) {
-      activityPage.loading = false;
-      historyList.ariaBusy = 'false';
-      nearEnd();
-    }
+    if (seq === activityPage.seq) historyList.ariaBusy = 'false';
   }
 }
 
@@ -829,19 +813,6 @@ function browsePosts() {
   showView('library');
   search.value = '';
   loadPosts();
-}
-
-// Load the next Activity page as the end of the list comes within 600px, including after a short
-// page leaves the end on screen, where the observer wouldn't fire again.
-const ends = [[$('#activityEnd'), $('#activity'), () => loadActivity(true)]];
-const endObserver = new IntersectionObserver(nearEnd, { rootMargin: '0px 0px 600px' });
-for (const [end] of ends) endObserver.observe(end);
-function nearEnd() {
-  requestAnimationFrame(() => {
-    for (const [end, section, next] of ends) {
-      if (!section.hidden && end.getBoundingClientRect().top < innerHeight + 600) next();
-    }
-  });
 }
 
 search.oninput = () => {

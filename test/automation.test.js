@@ -233,13 +233,12 @@ test('the post index pages newest first and searches every indexed post', t => {
   assert.equal(db.posts({ query: '100%' }).posts.length, 0, 'wildcards are matched literally');
 });
 
-test('Activity pages through every match and searches by post, comment or status', t => {
+test('Activity shows the latest 20 matches and searches by post, comment or status', t => {
   const { db } = setup(t);
   const first = db.activity();
-  assert.equal(first.activity.length, 30);
-  const second = db.activity({ before: first.next });
-  assert.equal(second.next, null);
-  assert.equal(new Set([...first.activity, ...second.activity].map(row => row.comment)).size, 46);
+  assert.equal(first.activity.length, 20);
+  assert.equal(first.next, undefined, 'only the latest 20, no further pages');
+  assert.equal(new Set(first.activity.map(row => row.comment)).size, 20);
   assert.ok(first.activity.every((row, i, all) => !i || all[i - 1].created >= row.created));
   assert.ok(first.posts.some(post => post.media === first.activity[0].media));
   assert.ok(db.activity({ query: 'typography' }).activity.every(row => row.title === demoPosts[0].title));

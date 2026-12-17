@@ -94,21 +94,16 @@ export class Store {
   }
 
   // Newest first, 30 at a time, searchable by post name, comment ID or status.
-  activity({ query = '', before = '', limit = 30 } = {}) {
-    const [created = '', comment = ''] = before.split('|');
+  activity({ query = '', limit = 20 } = {}) {
     const like = '%' + query.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%';
     const status = { sent: 'sent', failed: 'failed', pending: 'pending', expired: 'expired', unknown: 'unknown', cancelled: 'cancelled' }[query.toLowerCase()];
-    const rows = this.sql.exec(`SELECT title,media,comment,created,status,error,dmAt,due FROM jobs
+    const activity = this.sql.exec(`SELECT title,media,comment,created,status,error,dmAt,due FROM jobs
       WHERE (? = '' OR lower(title) LIKE ? ESCAPE '\\' OR comment = ? OR status = ?)
-        AND (? = '' OR created < ? OR (created = ? AND comment < ?))
       ORDER BY created DESC, comment DESC LIMIT ?`,
-      query, like, query, status ?? null, before, Number(created), Number(created), comment, limit + 1).toArray();
-    const page = rows.slice(0, limit);
-    return {
-      activity: page, posts: this.postsFor(page.map(row => row.media)),
-      next: rows.length > limit ? `${page.at(-1).created}|${page.at(-1).comment}` : null,
-    };
+      query, like, query, status ?? null, limit).toArray();
+    return { activity, posts: this.postsFor(activity.map(row => row.media)) };
   }
+
 
   one(query, ...params) {
     return this.sql.exec(query, ...params).toArray()[0];
@@ -156,9 +151,9 @@ export class Store {
   dashboard() {
     const rules = this.sql.exec(`SELECT media,title,keyword,message,url,reply,enabled,since,sent,checked,error
       FROM rules ORDER BY rowid`).toArray();
-    const { activity, next } = this.activity();
+    const { activity } = this.activity();
     return {
-      rules: rules.map(r => ({ ...r, enabled: !!r.enabled })), activity, activityNext: next,
+      rules: rules.map(r => ({ ...r, enabled: !!r.enabled })), activity,
       matches: this.one('SELECT COUNT(*) AS n FROM jobs').n,
       // Index rows for every automation and Activity row, for thumbnails, type and stats.
       posts: this.postsFor([...rules.map(r => r.media), ...activity.map(row => row.media)]),

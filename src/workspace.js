@@ -227,7 +227,7 @@ export class Workspace extends DurableObject {
       }
       if (route === 'GET /api/activity') {
         const query = (url.searchParams.get('q') || '').trim().slice(0, 200);
-        return json(db.activity({ query, before: (url.searchParams.get('before') || '').slice(0, 80) }));
+        return json(db.activity({ query }));
       }
       if (route === 'GET /api/thumbnail' && validId(url.searchParams.get('media'))) {
         const media = url.searchParams.get('media');

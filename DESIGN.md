@@ -303,7 +303,7 @@ Posts & Reels and Activity never load everything. Search goes to the server, deb
 
 **Posts & Reels** shows 20 posts a page with a `.pager` centred below the grid: a left chevron, page numbers, a right chevron. Numbers show the first and last page and the current one with its neighbours, with `…` (`--text-quaternary`) for the gaps: `‹ 1 … 4 5 6 … 12 ›`. Buttons are 36px square ghost buttons in `--text-secondary` with the `--bg-subtle` hover. The current page gets `--bg-muted`, `--text-primary` and `aria-current="page"`. While a page loads, its button swaps its label for the mini loader at the same width and every pager button is disabled. After a page change the view scrolls back to the search row if it's above the viewport. The pager is hidden when everything fits on one page.
 
-**Activity** loads 30 rows at a time. The next page loads on its own when the `.list-end` element below the list comes within 600px of the viewport, with the 7px loader centred in it. There's no “Load more” button.
+**Activity** shows only the latest 20 rows, newest first, with no paging. A search shows the latest 20 matches.
 
 The server keeps an index of every post (caption, type, date, link, thumbnail and counts) and fills it in the background. While it's still filling, the pager ends in `…` and the next button stays on even on the last indexed page: asking for a page past the indexed posts makes the server fetch older posts from Instagram before it answers. A search with no results yet says “No match yet. Still indexing older posts (340 so far)…” and checks again every 3 seconds. A thumbnail that fails to load asks the server for a fresh link once.
 

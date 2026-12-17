@@ -432,10 +432,6 @@ small, .info small { color: var(--text-tertiary); font-size: 13px; font-weight: 
 #postSearch, #activitySearch { margin: 0; padding-left: 36px; }
 .library-tools .outline { height: 36px; } /* match the field beside it */
 #libraryStatus:not(:empty), #activityStatus:not(:empty) { margin: var(--space-4) 0; }
-/* The end of a paged list: the next page loads as this nears the viewport. */
-.list-end { display: grid; place-items: center; align-content: center; gap: var(--space-1); min-height: var(--space-16); }
-.list-end:empty { min-height: 1px; }
-.list-end p { font-size: 12px; color: var(--text-tertiary); text-align: center; }
 /* Posts & Reels pager: 20 posts a page, centred below the grid. */
 .pager { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-1); margin: var(--space-8) 0 var(--space-6); }
 .pager button { min-width: 36px; height: 36px; padding: 0 var(--space-2); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
