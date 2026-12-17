@@ -482,7 +482,7 @@ small, .info small { color: var(--text-tertiary); font-size: 13px; font-weight: 
 .status-inline { display: none; }
 .activity-row small .status-inline { color: var(--text-secondary); }
 .activity-row > span:not(.cover), .activity-row > i { align-self: center; }
-.activity-row .cover i, .activity-row .cover svg { width: 18px; height: 18px; }
+.activity-row .cover > i, .activity-row .cover > i svg { width: 18px; height: 18px; }
 .activity-row > div { flex: 1; overflow-wrap: anywhere; min-width: 0; }
 .activity-row strong { color: var(--text-primary); font-weight: 510; }
 .activity-row small, .activity-row p { display: block; margin-top: 4px; }

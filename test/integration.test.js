@@ -152,7 +152,8 @@ test('post stats show likes and comments, and flag a token without the insights 
   const { get, connect, calls } = await setup(t);
   await connect();
   const stats = await (await get('/api/stats?media=18001')).json();
-  assert.deepEqual(stats, { likes: 42, comments: 7, views: null, saves: null, shares: null, insights: false });
+  assert.deepEqual(stats, { likes: 42, comments: 7, views: null, saves: null, shares: null, insights: false,
+    viewsError: 'Check Instagram permissions and app access (code 10).' });
   const requests = calls.length;
   assert.deepEqual(await (await get('/api/stats?media=18001')).json(), stats);
   assert.equal(calls.length, requests, 'the second request is served from the cache');

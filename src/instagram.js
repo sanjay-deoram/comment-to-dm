@@ -125,6 +125,8 @@ export function instagram(token, version, page = null) {
         comments: Number.isFinite(row?.comments_count) ? row.comments_count : null,
         views, saves, shares,
         insights: !metrics.every(result => [10, 200].includes(result.reason?.code)),
+        // Why views are missing, when Instagram said so, to show next to the stats.
+        viewsError: metrics[0].status === 'rejected' ? errorText(metrics[0].reason) : null,
       };
     },
     comments: (media, after) => list(`${media}/comments`, 'id,text,timestamp,from,parent_id,hidden', after),

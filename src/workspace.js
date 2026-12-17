@@ -44,6 +44,8 @@ export class Workspace extends DurableObject {
     this.db.set('refreshAt', tokenKind(token) === 'facebook' ? Number.MAX_SAFE_INTEGER : Date.now() + 2 * DAY);
     this.db.set('refreshError', null);
     this.db.set('authError', null);
+    // A new token can carry new permissions, so stats cached under the old one are stale.
+    this.stats?.clear();
     await this.wake();
     return json({ username: owner.username });
   }

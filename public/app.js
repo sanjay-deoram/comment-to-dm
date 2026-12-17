@@ -210,7 +210,8 @@ async function loadStats(media) {
   if (media !== selected) return;
   show(data);
   note.textContent = data.error ? 'Couldn’t load post stats. ' + data.error
-    : data.insights ? '' : 'To see views, saves and shares, regenerate your token with the insights permission.';
+    : !data.insights ? 'To see views, saves and shares, generate a new token with the insights permission and paste it in Account.'
+    : data.viewsError ? 'Instagram didn’t return views for this post. ' + data.viewsError : '';
   note.hidden = !note.textContent;
 }
 
@@ -776,6 +777,9 @@ $('#connect').onsubmit = event => {
     $('#connect').reset();
     await api('connect', { token });
     $('#settings').close();
+    // A new token may carry the insights permission, so ask for stats again.
+    stats.clear();
+    insights = true;
     await load();
     notice('Instagram connected');
   }, $('#connect .error'));
