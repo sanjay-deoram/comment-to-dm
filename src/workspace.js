@@ -6,6 +6,7 @@ import { validate } from './rules.js';
 import { backoff, deliver, dueTime, poll } from './automation.js';
 
 const INDEX_PAGE = 100;
+const POSTS_PAGE = 20;
 const WEEK = 7 * DAY;
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } });
 const fail = (error, status = 400) => json({ error }, status);
@@ -196,25 +197,31 @@ export class Workspace extends DurableObject {
       if (!this.demo && !owner) return fail('Connect Instagram first.');
       if (route === 'GET /api/media') {
         const query = (url.searchParams.get('q') || '').trim().slice(0, 200);
-        const after = (url.searchParams.get('after') || '').slice(0, 80);
+        const page = Math.min(Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1), 10_000);
         if (!this.demo) {
           const api = await this.api();
           const index = this.indexState();
           // Opening the picker checks for new posts at most once a minute. Refresh always checks.
           const fresh = !url.searchParams.has('refresh') && (index.headAt || 0) > Date.now() - 60_000;
-          if (!after && !fresh) {
+          if ((page === 1 || url.searchParams.has('refresh')) && !fresh) {
             try { await this.syncNewest(api, owner); }
             catch (error) {
               backoff(db, error);
               if (!db.one('SELECT 1 AS n FROM media LIMIT 1')) throw error;
             }
           }
-          // Don't wait: older pages fill in while the person browses the newest ones.
-          this.backfill(api, owner, 20);
+          // A page past the indexed posts waits for older ones from Instagram, a few pages at most.
+          // Otherwise don't wait: older pages fill in while the person browses the newest ones.
+          for (let i = 0; !query && i < 3 && page * POSTS_PAGE > db.one('SELECT COUNT(*) AS n FROM media').n; i++) {
+            const before = this.db.get('mediaIndex');
+            if (before?.complete || before?.retryAt > Date.now()) break;
+            await this.backfill(api, owner, 1);
+          }
+          this.backfill(api, owner, 5);
         }
         const index = db.get('mediaIndex');
         return json({
-          ...db.posts({ query, after }),
+          ...db.posts({ query, page, limit: POSTS_PAGE }),
           indexing: !index?.complete, indexed: db.one('SELECT COUNT(*) AS n FROM media').n,
         });
       }

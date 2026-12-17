@@ -209,15 +209,20 @@ test('the post index pages newest first and searches every indexed post', t => {
   const { db } = setup(t);
   const seen = [];
   let page = db.posts();
+  assert.equal(page.page, 1);
   while (true) {
     seen.push(...page.posts.map(post => post.media));
-    if (!page.next) break;
-    page = db.posts({ after: page.next });
+    if (page.page >= page.pages) break;
+    page = db.posts({ page: page.page + 1 });
   }
   const total = db.one('SELECT COUNT(*) AS n FROM media').n;
   assert.equal(seen.length, total);
   assert.equal(new Set(seen).size, total);
-  assert.equal(db.posts().posts.length, 24);
+  assert.equal(page.total, total);
+  assert.equal(page.pages, Math.ceil(total / 20));
+  assert.equal(db.posts().posts.length, 20);
+  // A page past the end clamps to the last page.
+  assert.deepEqual(db.posts({ page: 9999 }).posts, page.posts);
   assert.equal(seen[0], demoPosts[0].media);
   // The oldest post is found without paging to it.
   assert.deepEqual(db.posts({ query: 'KERNING' }).posts.map(post => post.title).slice(0, 2),

@@ -165,6 +165,11 @@ test('post stats show likes and comments, and flag a token without the insights 
 test('browse an older Reel, attach LINK and get new comments even years after publication', async t => {
   const { get, post, connect, latest, mf, comments, calls, sent } = await setup(t);
   await connect();
+  // A page past the indexed posts waits for older ones from Instagram instead of coming back short.
+  const deep = await (await get('/api/media?page=2')).json();
+  assert.deepEqual(deep.posts.map(post => post.media), ['18001', '18007']);
+  assert.equal(deep.indexing, false);
+  assert.equal(deep.page, 1, 'a page past the last one clamps to it');
   const first = await (await get('/api/media')).json();
   assert.equal(first.posts[0].thumbnail, latest.media_url);
   // Older pages are indexed in the background, then search finds them without paging.
@@ -178,7 +183,7 @@ test('browse an older Reel, attach LINK and get new comments even years after pu
   const page = await (await get('/api/media?q=' + encodeURIComponent('starter KIT'))).json();
   const [reel] = page.posts;
   assert.equal(page.posts.length, 1);
-  assert.equal(page.next, null);
+  assert.equal(page.pages, 1);
   assert.equal(reel.media, '18007');
   assert.equal(reel.type, 'Reel');
   assert.equal(reel.title, 'Starter kit');

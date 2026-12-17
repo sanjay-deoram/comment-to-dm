@@ -299,9 +299,13 @@ Each component lists *what* to use, *how it looks*, and *how it behaves*. States
 
 ### Paged lists
 
-Posts & Reels and Activity never load everything. The first page arrives with the view (24 posts, 30 Activity rows). The next page loads on its own when the `.list-end` element below the list comes within 600px of the viewport, with the 7px loader centred in it. There's no “Load more” button. Search goes to the server, debounced by 200ms, so it covers every post and every match, not just the loaded pages. Keep the current results on screen until the new ones arrive.
+Posts & Reels and Activity never load everything. Search goes to the server, debounced by 200ms, so it covers every post and every match, not just the loaded pages. Keep the current results on screen until the new ones arrive.
 
-The server keeps an index of every post (caption, type, date, link, thumbnail and counts) and fills it in the background. While it's still filling, the end of the list shows the loader over “Indexing older posts · 340 so far” in 12px `--text-tertiary` and checks again every 3 seconds. A search with no results yet says “No match yet. Still indexing older posts (340 so far)…”. A thumbnail that fails to load asks the server for a fresh link once.
+**Posts & Reels** shows 20 posts a page with a `.pager` centred below the grid: a left chevron, page numbers, a right chevron. Numbers show the first and last page and the current one with its neighbours, with `…` (`--text-quaternary`) for the gaps: `‹ 1 … 4 5 6 … 12 ›`. Buttons are 36px square ghost buttons in `--text-secondary` with the `--bg-subtle` hover. The current page gets `--bg-muted`, `--text-primary` and `aria-current="page"`. While a page loads, its button swaps its label for the mini loader at the same width and every pager button is disabled. After a page change the view scrolls back to the search row if it's above the viewport. The pager is hidden when everything fits on one page.
+
+**Activity** loads 30 rows at a time. The next page loads on its own when the `.list-end` element below the list comes within 600px of the viewport, with the 7px loader centred in it. There's no “Load more” button.
+
+The server keeps an index of every post (caption, type, date, link, thumbnail and counts) and fills it in the background. While it's still filling, the pager ends in `…` and the next button stays on even on the last indexed page: asking for a page past the indexed posts makes the server fetch older posts from Instagram before it answers. A search with no results yet says “No match yet. Still indexing older posts (340 so far)…” and checks again every 3 seconds. A thumbnail that fails to load asks the server for a fresh link once.
 
 ### Post stats
 

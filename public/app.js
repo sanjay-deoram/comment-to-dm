@@ -576,7 +576,8 @@ for (const close of document.querySelectorAll('.close')) close.onclick = () => c
 const search = $('#postSearch');
 const grid = $('#postGrid');
 const libraryStatus = $('#libraryStatus');
-const library = { next: null, loading: false, seq: 0, indexing: false, indexed: 0 };
+const pager = $('#postsPager');
+const library = { target: null, page: 1, pages: 1, total: 0, loading: false, seq: 0, indexing: false, indexed: 0 };
 let indexTimer;
 
 function renderCover(element, post) {
@@ -697,71 +698,129 @@ function cardAction(card) {
 function libraryEnd() {
   clearTimeout(indexTimer);
   const query = search.value.trim();
-  const end = $('#postsEnd');
-  end.replaceChildren();
   libraryStatus.className = '';
   libraryStatus.textContent = grid.childElementCount ? '' : query
     ? library.indexing ? `No match yet. Still indexing older posts (${library.indexed} so far)…` : `No posts match “${query}”.`
     : library.indexing ? 'Indexing your posts…' : 'No published posts found. Refresh after publishing a video.';
-  // Older posts are still being indexed: say so at the end, and check again shortly.
-  if (!library.next && library.indexing && !$('#library').hidden) {
-    if (grid.childElementCount) {
-      end.append(loader(), el('p', `Indexing older posts · ${library.indexed} so far`));
-    }
-    indexTimer = setTimeout(() => !$('#library').hidden && loadPosts({ resume: true }), 3000);
+  // A search with no match yet checks again as older posts are indexed.
+  if (!grid.childElementCount && library.indexing && !$('#library').hidden) {
+    indexTimer = setTimeout(() => !$('#library').hidden && loadPosts({ page: library.page }), 3000);
   }
-  nearEnd();
+  renderPager();
 }
 
-// One page at a time, newest first. Search runs on the server across every indexed post.
-// resume continues after the last card, for posts indexed since that page arrived.
-async function loadPosts({ more = false, resume = false, refresh = false } = {}) {
-  if (more && (!library.next || library.loading)) return;
+// Page numbers with gaps: 1 … 4 5 6 … 12. While older posts are still being indexed,
+// the last page isn't known yet, so the list ends in a gap and Next stays on.
+function pageNumbers(page, pages, open) {
+  const shown = new Set([1, pages, page - 1, page, page + 1].filter(n => n >= 1 && n <= pages));
+  const list = [];
+  let previous = 0;
+  for (const n of [...shown].sort((a, b) => a - b)) {
+    if (n - previous === 2) list.push(n - 1);
+    else if (n - previous > 2) list.push(null);
+    list.push(n);
+    previous = n;
+  }
+  if (open) list.push(null);
+  return list;
+}
+
+function renderPager() {
+  const { page, pages, indexing, loading } = library;
+  const open = indexing && !search.value.trim();
+  pager.hidden = !grid.querySelector('.post-card') || (pages <= 1 && !open);
+  if (pager.hidden) return pager.replaceChildren();
+  const button = (label, target, attributes = {}) => {
+    const node = el('button', label);
+    node.type = 'button';
+    node.disabled = loading;
+    node.onclick = () => goToPage(target);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    return node;
+  };
+  const previous = button('', page - 1, { 'aria-label': 'Previous page', class: 'pager-step' });
+  previous.disabled ||= page <= 1;
+  previous.innerHTML = '<i data-icon="left"></i>';
+  const next = button('', page + 1, { 'aria-label': open && page >= pages ? 'Next page, loads older posts' : 'Next page', class: 'pager-step' });
+  next.disabled ||= page >= pages && !open;
+  next.innerHTML = '<i data-icon="right"></i>';
+  const numbers = pageNumbers(page, pages, open).map(n => {
+    if (n === null) {
+      const gap = el('span', '…');
+      gap.className = 'pager-gap';
+      gap.setAttribute('aria-hidden', 'true');
+      return gap;
+    }
+    return button(String(n), n, n === page ? { 'aria-current': 'page', 'aria-label': `Page ${n}, current` } : { 'aria-label': `Page ${n}` });
+  });
+  pager.replaceChildren(previous, ...numbers, next);
+  icons(pager);
+  // The page being fetched swaps its label for the loader, at the same width.
+  if (loading && library.target) {
+    const busy = [...pager.querySelectorAll('button:not(.pager-step)')].find(node => node.textContent === String(library.target))
+      || (library.target > page ? next : library.target < page ? previous : null);
+    if (busy) {
+      busy.setAttribute('aria-busy', 'true');
+      busy.replaceChildren(loader(true));
+    }
+  }
+}
+
+function goToPage(page) {
+  if (library.loading || page < 1 || page === library.page) return;
+  loadPosts({ page }).then(() => {
+    const top = $('#library .library-tools');
+    if (top && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  });
+}
+
+// One page of 20 at a time, newest first. Search runs on the server across every indexed post.
+// A page past the indexed posts makes the server fetch older ones from Instagram first.
+async function loadPosts({ page = 1, refresh = false } = {}) {
   clearTimeout(indexTimer);
   const seq = ++library.seq;
   library.loading = true;
   const query = search.value.trim();
-  const last = posts.get(grid.lastElementChild?.dataset.media);
-  const append = more || (resume && !!last);
   const params = new URLSearchParams();
   if (query) params.set('q', query);
-  if (more) params.set('after', library.next);
-  else if (append) params.set('after', last.date + '|' + last.media);
+  if (page > 1) params.set('page', page);
   if (refresh) params.set('refresh', '1');
-  if (more) $('#postsEnd').replaceChildren(loader());
-  if (!append && !resume && !grid.querySelector('.post-card')) {
+  if (!grid.querySelector('.post-card')) {
     const block = el('div', '');
     block.className = 'grid-loading';
     block.append(loader());
     grid.replaceChildren(block);
     libraryStatus.className = 'visually-hidden';
     libraryStatus.textContent = 'Loading posts…';
+  } else {
+    // Keep the current page on screen and show progress in the pager.
+    library.target = page;
+    renderPager();
   }
-  $('#reloadPosts').disabled = !append;
+  $('#reloadPosts').disabled = true;
   grid.ariaBusy = 'true';
   try {
-    const page = await api('media?' + params);
+    const result = await api('media?' + params);
     if (seq !== library.seq) return;
-    remember(page.posts);
-    if (!append) {
-      cardObserver.disconnect();
-      grid.replaceChildren();
-    }
-    for (const post of page.posts) grid.append(postCard(post));
-    Object.assign(library, { next: page.next, indexing: page.indexing, indexed: page.indexed });
+    remember(result.posts);
+    cardObserver.disconnect();
+    grid.replaceChildren(...result.posts.map(postCard));
+    Object.assign(library, { page: result.page, pages: result.pages, total: result.total,
+      indexing: result.indexing, indexed: result.indexed });
+    library.loading = false;
     libraryEnd();
   } catch (error) {
     if (seq !== library.seq) return;
     grid.querySelector('.grid-loading')?.remove();
-    $('#postsEnd').replaceChildren();
     libraryStatus.className = 'error';
     libraryStatus.textContent = error.message;
   } finally {
     if (seq === library.seq) {
       library.loading = false;
+      library.target = null;
       grid.ariaBusy = 'false';
       $('#reloadPosts').disabled = false;
-      nearEnd();
+      renderPager();
     }
   }
 }
@@ -772,10 +831,9 @@ function browsePosts() {
   loadPosts();
 }
 
-// Load the next page as the end of a list comes within 600px, including after a short
+// Load the next Activity page as the end of the list comes within 600px, including after a short
 // page leaves the end on screen, where the observer wouldn't fire again.
-const ends = [[$('#postsEnd'), $('#library'), () => loadPosts({ more: true })],
-  [$('#activityEnd'), $('#activity'), () => loadActivity(true)]];
+const ends = [[$('#activityEnd'), $('#activity'), () => loadActivity(true)]];
 const endObserver = new IntersectionObserver(nearEnd, { rootMargin: '0px 0px 600px' });
 for (const [end] of ends) endObserver.observe(end);
 function nearEnd() {
@@ -790,7 +848,7 @@ search.oninput = () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => loadPosts(), 200);
 };
-$('#reloadPosts').onclick = () => loadPosts({ refresh: true });
+$('#reloadPosts').onclick = () => loadPosts({ page: library.page, refresh: true });
 $('#manual').onclick = () => edit();
 
 const form = $('#editForm');

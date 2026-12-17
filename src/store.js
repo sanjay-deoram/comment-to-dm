@@ -71,21 +71,19 @@ export class Store {
     }
   }
 
-  // Newest first. A search matches the caption, a pasted post or Reel URL, or a media ID.
-  // The cursor is the last row's date and ID, so posts indexed meanwhile can't shift a page.
-  posts({ query = '', after = '', limit = 24 } = {}) {
-    const [date = '', id = ''] = after.split('|');
+  // Newest first, in numbered pages. A search matches the caption, a pasted post or Reel URL,
+  // or a media ID. total counts every indexed match, so the pager knows how many pages exist.
+  posts({ query = '', page = 1, limit = 20 } = {}) {
     const code = query.match(/instagram\.com\/(?:reels?|p|tv)\/([\w-]+)/i)?.[1];
     const like = '%' + query.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%';
-    const rows = this.sql.exec(`SELECT * FROM media
-      WHERE (? = '' OR (? IS NOT NULL AND instr(link, ?) > 0) OR (? IS NULL AND (lower(caption) LIKE ? ESCAPE '\\' OR media = ?)))
-        AND (? = '' OR date < ? OR (date = ? AND media < ?))
-      ORDER BY date DESC, media DESC LIMIT ?`,
-      query, code ?? null, `/${code}/`, code ?? null, like, query,
-      after, date, date, id, limit + 1).toArray();
-    const more = rows.length > limit;
-    const page = rows.slice(0, limit).map(media);
-    return { posts: page, next: more ? `${page.at(-1).date}|${page.at(-1).media}` : null };
+    const where = `WHERE (? = '' OR (? IS NOT NULL AND instr(link, ?) > 0) OR (? IS NULL AND (lower(caption) LIKE ? ESCAPE '\\' OR media = ?)))`;
+    const args = [query, code ?? null, `/${code}/`, code ?? null, like, query];
+    const total = this.one(`SELECT COUNT(*) AS n FROM media ${where}`, ...args).n;
+    const pages = Math.max(1, Math.ceil(total / limit));
+    page = Math.min(Math.max(1, Math.floor(page) || 1), pages);
+    const rows = this.sql.exec(`SELECT * FROM media ${where} ORDER BY date DESC, media DESC LIMIT ? OFFSET ?`,
+      ...args, limit, (page - 1) * limit).toArray();
+    return { posts: rows.map(media), page, pages, total };
   }
 
   postsFor(ids) {
