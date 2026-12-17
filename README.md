@@ -18,7 +18,7 @@ The Instagram media ID selects the automation. The keyword then determines wheth
 
 [System design guide](docs/system-design.md) · [Interactive architecture](docs/instagram-architecture.html) · [Five-Reel routing demo](docs/comment-routing.html). Open the HTML files locally in a browser to use the interactive controls.
 
-![The demo's Typography essentials automation with its stats, a matched test comment, the Instagram DM preview and the public reply](docs/dashboard.png)
+![A live automation for a Reel with its stats, a matched test comment, the Instagram DM preview and the public reply](docs/dashboard.png)
 
 ## Try it locally
 
@@ -72,7 +72,7 @@ Within a minute, the scheduled check connects the account and encrypts the token
 
 ### Adding automations to existing or new videos
 
-![Posts and Reels: a searchable grid of posts with views, likes and comments, five with automations and the rest ready for one](docs/posts-and-reels.png)
+![Posts and Reels: a searchable grid of Reels with thumbnails, views, likes and comments, three with automations and the rest ready for one](docs/posts-and-reels.png)
 
 1. Open **Posts & Reels** or **New automation**. Posts show 20 to a page, newest first. Use the page numbers below the grid to go back in time, or **Refresh** after publishing. Search covers every post by caption, Instagram URL or numeric media ID. If you know the media ID, **Enter media ID** also works.
 2. Click a video. The editor opens with that post selected. A video with an automation opens its existing rule for editing.
@@ -83,7 +83,7 @@ Within a minute, the scheduled check connects the account and encrypts the token
 
 **Activity** lists the 20 latest matched comments with each one's DM and public reply status. Search it by post name, comment ID or status, such as `failed`.
 
-![Activity: the latest matched comments with post stats and their delivery status](docs/activity.png)
+![Activity: the latest matched comments on a Reel with post stats and their delivery status](docs/activity.png)
 
 **Timing.** The default schedule reads one page of comments per minute, rotating across active posts. Five quiet posts get checked about once every five minutes. Additional pages, usage limits and delivery queues can add time. [Instagram returns at most 50 comments per page](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments). For a high-volume launch, use webhooks if your app qualifies.
 
