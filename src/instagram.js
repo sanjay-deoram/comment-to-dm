@@ -1,5 +1,12 @@
 export const DAY = 86_400_000;
 export const validId = id => typeof id === 'string' && /^\d{1,30}$/.test(id);
+// Only Instagram's own image hosts, which the dashboard's CSP allows.
+export const pictureUrl = url => {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'https:' && /(^|\.)(cdninstagram\.com|fbcdn\.net)$/.test(hostname) && url.length <= 2000 ? url : null;
+  } catch { return null; }
+};
 
 export class ApiError extends Error {
   constructor(message, { retry = false, throttle = false, uncertain = false, code } = {}) {
@@ -70,23 +77,25 @@ export function instagram(token, version, page = null) {
         });
         if (assigned?.data?.length) {
           const id = assigned.data[0].id;
-          const account = validId(id) && await get(id, { fields: 'id,username' });
+          const account = validId(id) && await get(id, { fields: 'id,username,profile_picture_url' });
           if (!account?.username) throw new ApiError('Meta returned an invalid Instagram account for this token.');
-          return { id, scopedId: id, username: account.username, page: null };
+          return { id, scopedId: id, username: account.username, page: null, picture: pictureUrl(account.profile_picture_url) };
         }
-        const result = await get('me', { fields: 'id,instagram_business_account{id,username}' }).catch(() => null);
+        const result = await get('me', { fields: 'id,instagram_business_account{id,username,profile_picture_url}' }).catch(() => null);
         const account = result?.instagram_business_account;
         if (!validId(result?.id) || !validId(account?.id) || !account.username) {
           throw new ApiError('This token can’t see an Instagram account. In Generate access tokens, add your Instagram account, then generate a new token.');
         }
-        return { id: account.id, scopedId: account.id, username: account.username, page: result.id };
+        return { id: account.id, scopedId: account.id, username: account.username, page: result.id,
+          picture: pictureUrl(account.profile_picture_url) };
       }
-      const result = await get('me', { fields: 'id,user_id,username' });
+      const result = await get('me', { fields: 'id,user_id,username,profile_picture_url' });
       const profile = result?.data?.[0] ?? result;
       if (!validId(profile?.user_id) || !profile.username) {
         throw new ApiError('This Instagram account isn’t a Business or Creator account. Switch it in Instagram → Settings → Account type, then generate a new token.');
       }
-      return { id: profile.user_id, scopedId: profile.id, username: profile.username };
+      return { id: profile.user_id, scopedId: profile.id, username: profile.username,
+        picture: pictureUrl(profile.profile_picture_url) };
     },
     async media(id, after, limit) {
       const { rows, next } = await list(`${id}/media`,

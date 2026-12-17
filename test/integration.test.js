@@ -11,7 +11,7 @@ const bindings = {
   ADMIN_KEY: 'a'.repeat(64), TOKEN_KEY: 'b'.repeat(64), GRAPH_VERSION: 'v27.0',
   WEBHOOK_VERIFY_TOKEN: 'test-verify', META_APP_SECRET: 'test-signature',
 };
-const owner = { id: '100', user_id: '200', username: 'owner' };
+const owner = { id: '100', user_id: '200', username: 'owner', profile_picture_url: 'https://scontent.cdninstagram.com/owner.jpg' };
 const token = 'IGtest-access-token';
 
 async function setup(t, demo = false) {
@@ -133,6 +133,8 @@ test('private workspace, owner discovery, media picker and scheduled delivery', 
   assert.equal((await post('/api/login', { key: 'wrong' })).status, 401);
   assert.equal((await post('/api/login', { key: bindings.ADMIN_KEY }, { origin: 'https://other.test' })).status, 403);
   await connect();
+  // The profile picture reaches the dashboard.
+  assert.equal((await (await get('/api/state')).json()).picture, owner.profile_picture_url);
   const media = await (await get('/api/media')).json();
   assert.equal(media.posts[0].media, '18001');
   assert.equal((await post('/api/rules', { ...demoPosts[0], create: true })).status, 409);

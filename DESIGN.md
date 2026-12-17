@@ -327,6 +327,10 @@ On desktop, one 32px icon button (`sidebar` icon, `--text-tertiary`) sits in the
 
 The choice is saved in `localStorage`. There's no keyboard shortcut. Activating the toggle with the keyboard switches instantly, without animation. Phones keep the top bar and bottom tabs, with no toggle.
 
+### Account button
+
+The sidebar's account button leads with the account's Instagram profile picture: a 20px circle with a 1px `--border` outline, in place of the 16px Instagram icon. The server fetches the picture when the account connects and again twice a day, because Instagram's image links expire. Show it only once it has loaded. Until then, or if it fails, keep the Instagram icon.
+
 ### Tooltip (rail)
 
 Use `data-tip` on a control. Only the sidebar toggle and the collapsed rail show tooltips, and only with a mouse or keyboard focus, never on touch.
@@ -350,7 +354,7 @@ Use a 36×22 track with a 16px thumb on phones and a 32×18 track with a 12px th
 
 Place the comment tester under Status, Keyword and Resource. Keep the match status inside the input. Explain mismatches and offer “Try keyword”. Explain when the automation is paused. A test never sends a message.
 
-For a match, show a dark Instagram conversation from the commenter’s perspective. Quote the actual test comment above a left-aligned incoming bubble. Use the delivery formatter for the message and link. Preserve whitespace and wrap long URLs. Use the account initial for the avatar. The header and composer are decorative. Keep the optional public reply outside the chat.
+For a match, show a dark Instagram conversation from the commenter’s perspective. Quote the actual test comment above a left-aligned incoming bubble. Use the delivery formatter for the message and link. Preserve whitespace and wrap long URLs. Use the account's Instagram profile picture for every account avatar, or its initial on the `--chat-avatar` gradient until the picture loads or if its link has expired. The header and composer are decorative. Keep the optional public reply outside the chat.
 
 Show the public reply as an Instagram comment thread on the workspace surface, between hairline dividers, in the system font Instagram uses. The test comment comes first, under the sample commenter `commenttodm` with the `--chat-commenter` avatar. The account's reply is nested 48px in with a smaller avatar and “now · Author”, then “Hide replies” below it. Don't add an `@mention`, because the API reply doesn't include one. Use theme tokens so the thread works in both themes. The hearts and Reply labels are decorative. During a replay, the nested reply rises in last.
 

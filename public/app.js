@@ -68,9 +68,18 @@ async function submit(button, action, errorNode) {
   } finally { button.disabled = false; }
 }
 
+function paintAvatars() {
+  for (const avatar of document.querySelectorAll('.avatar')) {
+    avatar.textContent = photo ? '' : (state.username || '').charAt(0).toUpperCase();
+    avatar.classList.toggle('photo', !!photo);
+    if (photo) avatar.style.setProperty('--photo', `url("${photo}")`);
+    else avatar.style.removeProperty('--photo');
+  }
+}
+
 function renderChat(rule) {
   for (const name of document.querySelectorAll('.chat-name')) name.textContent = state.username;
-  for (const avatar of document.querySelectorAll('.avatar')) avatar.textContent = state.username.charAt(0).toUpperCase();
+  paintAvatars();
 
   // Preserve the exact outgoing text, including line breaks and any extra links.
   const bubble = $('.dm');
@@ -407,9 +416,38 @@ activitySearch.oninput = () => {
   searchTimer = setTimeout(() => activitySearch.value.trim() ? loadActivity() : renderActivity(), 200);
 };
 
+// The account's Instagram profile picture, once it has loaded. Until then, or if its link
+// has expired, the account button keeps the Instagram icon and avatars keep the initial.
+let photo = null;
+function showPhoto(url) {
+  const account = $('#account');
+  const img = account.querySelector('.account-photo');
+  if (!url) {
+    photo = null;
+    img.hidden = true;
+    img.removeAttribute('src');
+    account.classList.remove('has-photo');
+    paintAvatars();
+    return;
+  }
+  if (url === photo) return;
+  const probe = new Image();
+  probe.referrerPolicy = 'no-referrer';
+  probe.onload = () => {
+    if (state.picture !== url) return;
+    photo = url;
+    img.src = url;
+    img.hidden = false;
+    account.classList.add('has-photo');
+    paintAvatars();
+  };
+  probe.src = url;
+}
+
 async function load() {
   state = await api('state');
   remember(state.posts);
+  showPhoto(state.picture);
   $('#workspace').hidden = false;
   $('#login').hidden = true;
   $('#account span').textContent = $('#account').dataset.tip = state.username ? '@' + state.username : 'Account';

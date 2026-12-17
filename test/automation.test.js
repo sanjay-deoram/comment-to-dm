@@ -245,3 +245,11 @@ test('Activity shows the latest 20 matches and searches by post, comment or stat
   assert.ok(db.activity({ query: 'failed' }).activity.every(row => row.status === 'failed'));
   assert.deepEqual(db.activity({ query: '17900000003' }).activity.map(row => row.comment), ['17900000003']);
 });
+
+test('profile pictures are accepted only from Instagram image hosts', async () => {
+  const { pictureUrl } = await import('../src/instagram.js');
+  assert.equal(pictureUrl('https://scontent-lax3-1.cdninstagram.com/v/p.jpg?x=1'), 'https://scontent-lax3-1.cdninstagram.com/v/p.jpg?x=1');
+  assert.equal(pictureUrl('https://scontent.xx.fbcdn.net/p.jpg'), 'https://scontent.xx.fbcdn.net/p.jpg');
+  for (const bad of ['http://scontent.cdninstagram.com/p.jpg', 'https://evil.com/cdninstagram.com.jpg',
+    'https://cdninstagram.com.evil.com/p.jpg', 'javascript:alert(1)', undefined, '']) assert.equal(pictureUrl(bad), null);
+});

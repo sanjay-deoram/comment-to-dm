@@ -42,7 +42,7 @@ export class Workspace extends DurableObject {
     const encrypted = await seal(this.env.TOKEN_KEY, token);
     const previous = this.db.get('owner');
     if (previous && previous.id !== owner.id) return fail('Use a separate deployment for another Instagram account.');
-    this.db.set('owner', owner);
+    this.db.set('owner', { ...owner, pictureAt: Date.now() });
     this.db.set('token', encrypted);
     this.db.set('refreshAt', tokenKind(token) === 'facebook' ? Number.MAX_SAFE_INTEGER : Date.now() + 2 * DAY);
     this.db.set('refreshError', null);
@@ -90,6 +90,15 @@ export class Workspace extends DurableObject {
         db.set('refreshAt', Date.now() + DAY);
         db.set('refreshError', errorText(error));
       }
+    }
+    // Instagram's profile picture links expire, so fetch a fresh one twice a day.
+    if ((owner.pictureAt || 0) < Date.now() - 12 * 3_600_000) {
+      const profile = await api.profile().catch(() => null);
+      const current = db.get('owner');
+      db.set('owner', profile?.id === current.id
+        ? { ...current, picture: profile.picture, username: profile.username, pictureAt: Date.now() }
+        : { ...current, pictureAt: Date.now() - 11 * 3_600_000 });
+      owner = db.get('owner');
     }
     await poll(db, api, owner);
     await this.wake();
@@ -186,6 +195,7 @@ export class Workspace extends DurableObject {
         const dashboard = db.dashboard();
         return json({
           demo: this.demo, username: this.demo ? 'demo.studio' : owner?.username,
+          picture: this.demo ? null : owner?.picture || null,
           webhooks: !!(this.env.META_APP_SECRET && this.env.WEBHOOK_VERIFY_TOKEN),
           envConnectError: owner ? null : db.get('envConnectError'),
           ...dashboard,
