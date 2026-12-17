@@ -100,7 +100,26 @@ There is **no monthly contact limit in this app**, subscription to a chatbot ser
 
 - [Meta’s private reply rules](https://developers.facebook.com/documentation/instagram-platform/private-replies) allow one initial private reply per eligible comment within seven days for posts and Reels. Non-followers may receive it in Requests. No further automated messages are sent.
 - [Meta’s published rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting) list 750 private replies per hour per professional account for posts and Reels. The queue spaces DM attempts at least five seconds apart. Other API, account and anti-spam limits can reduce throughput.
-- [Workers Free](https://developers.cloudflare.com/workers/platform/pricing/) currently includes 100,000 Worker requests per day. [Durable Objects Free](https://developers.cloudflare.com/durable-objects/platform/pricing/) has separate limits including 100,000 requests, 5 million rows read and 100,000 rows written per day. A single match uses several operations. Exceeding a free allowance can interrupt processing. Check actual usage before large campaigns.
+- Cloudflare’s Free plan is enough for one Instagram account with normal comment volume. See the next section.
+
+### Cloudflare Free plan
+
+The every-minute schedule runs on [Workers Free](https://developers.cloudflare.com/workers/platform/pricing/) and [Durable Objects Free](https://developers.cloudflare.com/durable-objects/platform/pricing/). The Durable Object uses SQLite storage, which the Free plan requires. Limits change, so check the linked pricing pages.
+
+| Free limit | This app’s typical use |
+| --- | --- |
+| 5 Cron Triggers per account | 1 |
+| 100,000 Worker requests per day | About 1,440 from the schedule, plus dashboard and webhook requests |
+| 10 ms CPU per invocation | A few SQLite queries, token decryption and up to 50 comments per check. Time spent waiting on Instagram does not count. |
+| 50 subrequests per invocation | About 1 Instagram call per check and up to 2 per delivery (DM and optional public reply) |
+| 100,000 Durable Object requests per day | About 1,440 checks plus one alarm per delivery. DMs are spaced at least five seconds apart, so at most about 720 per hour. |
+| 13,000 GB-s Durable Object duration per day | A few hundred GB-s at one check per minute |
+| 5 million rows read and 100,000 rows written per day | A few thousand writes for checks, plus several per matched comment |
+| 5 GB storage | Small. Finished jobs are deleted after eight days. |
+
+When a daily allowance runs out, requests fail until it resets at 00:00 UTC. Comments stay on Instagram and polling resumes from its saved cursor, so later DMs are delayed rather than lost, within Meta’s seven-day reply window. A check that exceeds its CPU limit fails alone, and the next one retries. Cron runs are best effort and can start a few seconds late.
+
+Watch usage under **Workers & Pages → comment-to-dm → Metrics** in the Cloudflare dashboard, or stream runs with `npx wrangler tail`. If you see CPU limit errors, approach a daily allowance or plan a high-volume launch, upgrade to [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) at $5 per month.
 
 ## Delivery and privacy
 
