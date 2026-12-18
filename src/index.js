@@ -57,7 +57,7 @@ async function dashboard(request, env, url) {
         if (!raw) return json('Login request too large', 413);
         const body = await new Response(raw).json().catch(() => null);
         session = await issueSession(env.ADMIN_KEY, body?.key);
-        if (!session) return json('Invalid admin key.', 401);
+        if (!session) return json('That admin key didn’t work. Run npm run copy-admin in your original project folder and paste the copied key here.', 401);
       }
       return Response.json({ ok: true }, { headers: {
         'Cache-Control': 'no-store',

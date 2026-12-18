@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep, isAbsolute } from 'node:path';
 
@@ -9,6 +9,7 @@ const project = realpathSync('.');
 const id = createHash('sha256').update(project).digest('hex').slice(0, 16);
 const directory = join(homedir(), '.config', 'comment-to-dm', id);
 const file = join(directory, 'secrets.json');
+const pending = join(directory, 'unverified');
 const fields = ['ADMIN_KEY', 'TOKEN_KEY', 'WEBHOOK_VERIFY_TOKEN'];
 const [command, ...args] = process.argv.slice(2);
 
@@ -18,6 +19,13 @@ function stop(reason) {
 }
 
 function keys() {
+  try { return readKeys(); }
+  catch {
+    stop(`Could not access your private key file at ${file}. Check folder permissions and available disk space. Keep your original backup.`);
+  }
+}
+
+function readKeys() {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const path = relative(project, realpathSync(directory));
   if (!isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep)) {
@@ -27,8 +35,11 @@ function keys() {
     stop(`Legacy .secrets.json found. Move it privately to ${file} and rerun setup. Never overwrite an existing key file.`);
   }
   if (!existsSync(file)) {
-    if (command !== 'setup') stop('Run npm run setup first. For an existing deployment, restore the original keys to ' + file);
+    if (command === 'go-live') checkNewWorker();
+    else if (command !== 'setup') stop('For a new dashboard run npm run go-live. For an existing one, restore your original keys to ' + file);
     const secrets = Object.fromEntries(fields.map(name => [name, randomBytes(32).toString('hex')]));
+    // Offline setup defers the existing-Worker check until the first actual deployment.
+    if (command === 'setup') writeFileSync(pending, createHash('sha256').update(secrets.TOKEN_KEY).digest('hex'), { mode: 0o600 });
     writeFileSync(file, JSON.stringify(secrets, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     console.log('Created new Worker keys. Back them up privately in your password manager.');
   }
@@ -43,13 +54,17 @@ function keys() {
       || Object.keys(values).length !== fields.length) {
     stop('Expected only the three generated Worker keys. Restore your private backup at ' + file);
   }
+  if (existsSync(pending) && (command === 'go-live' || (command === 'deploy' && !args.includes('--dry-run')))) {
+    if (readFileSync(pending, 'utf8') === createHash('sha256').update(values.TOKEN_KEY).digest('hex')) checkNewWorker();
+    rmSync(pending);
+  }
   return values;
 }
 
 if (command === 'setup') {
   keys();
   console.log('Private Worker key file:', file);
-  console.log('Next: npm run go-live');
+  console.log('Only use new keys for a new dashboard. Keep your original keys for updates.');
 } else if (command === 'copy-admin') {
   copyAdmin(keys());
 } else if (command === 'deploy') {
@@ -61,8 +76,23 @@ if (command === 'setup') {
   stop('Use npm run go-live, or npm run setup, copy-admin or deploy.');
 }
 
-function wrangler(params, options = { stdio: 'inherit' }) {
-  return spawnSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', ...params], options);
+function wrangler(params, options = {}) {
+  const cli = 'node_modules/wrangler/bin/wrangler.js';
+  if (!existsSync(cli)) stop('Run npm ci in this folder first. Then try again.');
+  return spawnSync(process.execPath, [cli, ...params], {
+    stdio: 'inherit', ...options, env: { ...process.env, WRANGLER_HIDE_BANNER: 'true', ...options.env },
+  });
+}
+
+// Keep stdin and stdout attached so Wrangler can open login and prompt for an account.
+// Only Wrangler's explicit missing-Worker response is safe to treat as a first install.
+function checkNewWorker() {
+  const result = wrangler(['secret', 'list'], { encoding: 'utf8', stdio: ['inherit', 'inherit', 'pipe'] });
+  if (result.status === 0) stop(`A Worker with this name already exists. Nothing was changed. Use your original project folder or restore the original key file to ${file} before updating.`);
+  if (!/Worker "[^"]+" not found\./.test(result.stderr)) {
+    console.error(result.stderr);
+    stop('Could not check for an existing dashboard. Check your Cloudflare sign-in and run npm run go-live again.');
+  }
 }
 
 function copyAdmin({ ADMIN_KEY }) {
@@ -73,31 +103,34 @@ function copyAdmin({ ADMIN_KEY }) {
   console.log('Admin key copied. Paste it into your dashboard, then clear your clipboard and any clipboard history.');
 }
 
-// One command from a fresh clone: keys, Cloudflare sign-in, deploy, admin key on the clipboard, dashboard open.
+// Use Wrangler's deployment record, never a URL in a prompt, warning or log line.
 function goLive() {
-  const step = text => console.log('\n\x1b[1m→ ' + text + '\x1b[0m');
-  if (!existsSync('node_modules/wrangler/bin/wrangler.js')) stop('Run npm ci first.');
-  step('1/4 Private keys');
+  console.log('If Cloudflare opens, sign in and click Allow. Then return here to finish setup.');
   const values = keys();
-  console.log('Stored outside this folder at', file, '— back it up in your password manager.');
+  console.log('Back up this file privately in your password manager:', file);
+  console.log('If asked to register a workers.dev address, choose a short public name.');
+  const output = join(directory, `deploy-${randomBytes(8).toString('hex')}.jsonl`);
+  const deploy = wrangler(['deploy', '--secrets-file', file], {
+    env: { WRANGLER_OUTPUT_FILE_PATH: output },
+  });
+  if (deploy.status !== 0) {
+    rmSync(output, { force: true });
+    stop('Deployment did not finish. Check the message above and run npm run go-live again in this folder.');
+  }
+  let url;
+  try {
+    const records = readFileSync(output, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    const record = records.find(row => row.type === 'deploy' && row.version_id);
+    url = record?.targets?.find(target => /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(target));
+  } catch {
+    // Missing output or a different Wrangler output format. Never guess where to paste a key.
+  } finally {
+    rmSync(output, { force: true });
+  }
+  if (!url) stop('Could not confirm a dashboard address. Check Workers & Pages in Cloudflare. Once you confirm your deployment, run npm run copy-admin to sign in.');
 
-  step('2/4 Cloudflare account');
-  const whoami = wrangler(['whoami'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  if (whoami.status !== 0 || /not authenticated/i.test(whoami.stdout + whoami.stderr)) {
-    console.log('A browser window will open. Sign in to Cloudflare (a free account is fine) and allow access.');
-    if (wrangler(['login']).status !== 0) stop('Cloudflare sign-in did not finish. Run npm run go-live again.');
-  } else console.log('Already signed in.');
-
-  step('3/4 Deploy');
-  const deploy = wrangler(['deploy', '--secrets-file', file], { encoding: 'utf8', stdio: ['inherit', 'pipe', 'inherit'] });
-  process.stdout.write(deploy.stdout || '');
-  if (deploy.status !== 0) stop('Deploy failed. Read the message above, fix it and run npm run go-live again.');
-  const url = deploy.stdout.match(/https:\/\/\S+\.workers\.dev/)?.[0];
-
-  step('4/4 Sign in');
-  copyAdmin(values);
-  if (!url) return console.log('Open the workers.dev address printed above and paste the admin key.');
+  console.log('Your dashboard:', url);
   const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
   spawnSync(opener, [url], { stdio: 'ignore' });
-  console.log(`\nYour dashboard: ${url}\nPaste the admin key to sign in, then follow the setup checklist there to connect Instagram.`);
+  copyAdmin(values);
 }

@@ -11,12 +11,12 @@ Both HTML files work offline. If your repository viewer shows source code, open 
 
 ## Attaching an automation to a video
 
-Open **Posts & Reels** in the [dashboard](../README.md#try-it-locally). Scroll down for an existing Reel, search for it, or click **Refresh** after publishing a new one. Search covers every post, not just the ones on screen. Selecting a card opens the editor with its media ID fixed. If the post already has an automation, the editor opens that rule.
+Open **Posts & Reels** in the [dashboard](maintenance.md#try-it-locally). Scroll down for an existing Reel, search for it, or click **Refresh** after publishing a new one. Search covers every post, not just the ones on screen. Selecting a card opens the editor with its media ID fixed. If the post already has an automation, the editor opens that rule.
 
-1. The workspace keeps an index of the account’s posts in its SQLite database: caption, type, date, permalink, thumbnail, likes and comments. It walks Instagram’s media list 100 posts per request in the background (up to 20 pages after the picker opens, then 3 per minute from the cron) until it reaches the oldest post. It checks the newest page when the picker opens (at most once a minute), on **Refresh**, and every ten minutes. A full pass repeats weekly and removes deleted posts.
-2. The dashboard calls `GET /api/media?q=…&after=…`. The Worker answers from the index, 24 posts at a time, newest first. `q` matches the caption, a pasted post or Reel URL, or a media ID. `after` is the last post’s date and ID. The response says whether indexing is still running, so the dashboard can say so and check again. Instagram image links expire. A thumbnail that fails to load calls `GET /api/thumbnail?media=…` once for a fresh link.
-3. Activity works the same way: `GET /api/activity?q=…&before=…` returns 30 matches at a time, searchable by post name, comment ID or status.
-4. Saving calls `POST /api/rules`. The workspace validates the keyword, HTTPS resource URL and message size. It stores the rule under the selected media ID. A second create for that ID returns HTTP 409.
+1. The workspace keeps an index of the account’s posts in its SQLite database: caption, type, date, permalink, thumbnail, likes and comments. It walks Instagram’s media list 100 posts per request in the background (up to five background pages after the picker opens, then 3 per minute from the cron) until it reaches the oldest post. It checks the newest page when the picker opens (at most once a minute), on **Refresh**, and every ten minutes. A full pass repeats weekly and removes deleted posts.
+2. The dashboard calls `GET /api/media?q=…&page=…`. The index returns 20 posts per page, newest first. Search matches the caption, post or Reel URL, or media ID. The response indicates whether older posts are still loading. A broken thumbnail requests a fresh link once via `GET /api/thumbnail?media=…`.
+3. `GET /api/activity?q=…` returns the latest 20 matches by post name, comment ID or status.
+4. `POST /api/rules` validates the keyword, HTTPS resource link and message size. A new automation requires `create: true`. Edits, status changes and deletions send the revision the dashboard last read. A duplicate creation or outdated revision gets HTTP 409.
 5. Each new video needs its own rule after publication. A new post never inherits another post’s link. The gallery can be closed once the rule is saved.
 
 ### Example with a previously published Reel
@@ -58,6 +58,7 @@ The [Worker](../src/index.js) serves the dashboard and routes authenticated API 
 | --- | --- | --- |
 | `settings` | `key` | Account identity, AES-GCM encrypted token, refresh times and account-wide rate limits |
 | `rules` | `media` | Keyword, message, link, optional public reply, activation time, scan progress and sent count |
+| `media` | `media` | Indexed posts, captions, links, thumbnails, counts and the last indexing pass |
 | `jobs` | `comment` | Message snapshot, media ID, expiry, delivery status, attempt count, next due time and confirmed DM time |
 
 The [store](../src/store.js) uses `INSERT OR IGNORE` on the comment ID so polling and webhooks can overlap. An index on `jobs(due)` selects pending work. The job holds the link that matched at enqueue time, so editing a link affects subsequent matches. Daily cleanup removes finished jobs created more than eight days ago. The database does not keep a contact list or incoming comment text.
@@ -76,4 +77,4 @@ The [store](../src/store.js) uses `INSERT OR IGNORE` on the comment ID so pollin
 | Token revoked | Pause delivery until the creator reconnects the same account. |
 | Rule paused or deleted | Cancel queued work for the video. Instagram requests already sent cannot be recalled. |
 
-For deployment, permissions and service quotas, see the [setup guide](../README.md#go-live). Run `npm test` to exercise the [delivery rules](../test/automation.test.js) and [Workers integration tests](../test/integration.test.js) with mocked Instagram responses.
+For deployment, permissions and service quotas, see [setup](../README.md) and [maintenance](maintenance.md). Run `npm test` to exercise the [delivery rules](../test/automation.test.js) and [Workers integration tests](../test/integration.test.js) with mocked Instagram responses.

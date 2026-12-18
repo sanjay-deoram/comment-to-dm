@@ -17,7 +17,7 @@ export class ApiError extends Error {
 
 export const errorText = error => error instanceof ApiError
   ? error.message
-  : 'Internal error. Check the Worker configuration and logs.';
+  : 'The dashboard ran into a problem. Refresh the page. If it keeps happening, check the Worker logs in Cloudflare.';
 
 // Never log Graph response bodies, pagination URLs or exceptions containing a token.
 async function request(url, options) {
@@ -27,16 +27,16 @@ async function request(url, options) {
     response = await fetch(url, { ...options, redirect: 'manual', signal: AbortSignal.timeout(12_000) });
     data = await response.json();
   } catch {
-    throw new ApiError('Instagram did not return a valid response.', { uncertain: true });
+    throw new ApiError('Instagram didn’t respond as expected. Try again later.', { uncertain: true });
   }
   if (!response.ok || data?.error) {
     const code = Number(data?.error?.code) || response.status;
     const throttle = response.status === 429 || [4, 17, 32, 613, 80002, 80006].includes(code);
     let message = 'Instagram rejected the request';
-    if (throttle) message = 'Instagram rate limit reached';
-    else if (code === 190) message = 'Reconnect your account with a fresh token';
-    else if ([10, 200].includes(code)) message = 'Check Instagram permissions and app access';
-    else if (code === 100) message = 'Check the account, post and permissions';
+    if (throttle) message = 'Instagram has limited requests. Wait 15 minutes before trying again';
+    else if (code === 190) message = 'Generate a new token in Meta, then click your username and choose Update token';
+    else if ([10, 200].includes(code)) message = 'Check the Instagram permissions in your Meta app, then generate a new token';
+    else if (code === 100) message = 'Check that the post is still available to this account and that Meta has granted access';
     throw new ApiError(`${message} (code ${code}).`, {
       code, throttle, retry: throttle || data?.error?.is_transient === true,
       uncertain: response.status >= 500 && !data?.error,
@@ -75,13 +75,16 @@ export function instagram(token, version, page = null) {
           if (error.code === 100) return null;
           throw error;
         });
+        if (assigned?.data?.length > 1 || assigned?.paging?.next) {
+          throw new ApiError('This token has access to several Instagram accounts. In Meta, generate a token for just the account that will send DMs.');
+        }
         if (assigned?.data?.length) {
           const id = assigned.data[0].id;
           const account = validId(id) && await get(id, { fields: 'id,username,profile_picture_url' });
           if (!account?.username) throw new ApiError('Meta returned an invalid Instagram account for this token.');
           return { id, scopedId: id, username: account.username, page: null, picture: pictureUrl(account.profile_picture_url) };
         }
-        const result = await get('me', { fields: 'id,instagram_business_account{id,username,profile_picture_url}' }).catch(() => null);
+        const result = await get('me', { fields: 'id,instagram_business_account{id,username,profile_picture_url}' });
         const account = result?.instagram_business_account;
         if (!validId(result?.id) || !validId(account?.id) || !account.username) {
           throw new ApiError('This token can’t see an Instagram account. In Generate access tokens, add your Instagram account, then generate a new token.');
@@ -123,6 +126,8 @@ export function instagram(token, version, page = null) {
     async stats(media) {
       const row = await get(media, { fields: 'like_count,comments_count' });
       const metrics = await Promise.allSettled(['views', 'saved', 'shares'].map(metric => get(`${media}/insights`, { metric })));
+      const blocked = metrics.find(result => result.reason?.throttle || result.reason?.code === 190);
+      if (blocked) throw blocked.reason;
       const value = result => {
         const data = result.status === 'fulfilled' ? result.value?.data?.[0] : null;
         const number = data?.values?.[0]?.value ?? data?.total_value?.value;
@@ -158,7 +163,7 @@ export function instagram(token, version, page = null) {
       if (result?.success !== true) throw new ApiError('Instagram did not confirm the subscription.');
     },
     async refresh() {
-      if (facebook) return token; // Page and system-user tokens do not expire.
+      if (facebook) return token; // Only Instagram Login uses this refresh endpoint.
       const url = new URL('https://graph.instagram.com/refresh_access_token');
       url.search = new URLSearchParams({ grant_type: 'ig_refresh_token', access_token: token });
       const result = await request(url, {});

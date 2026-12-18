@@ -41,6 +41,7 @@ test('matches only the requested keyword, with case, emoji and punctuation toler
 test('rule validation preserves numeric IDs as strings and requires a secure resource URL', () => {
   assert.equal(validate({ ...demoPosts[0] }), undefined);
   for (const invalid of [{ media: 100 }, { url: 'javascript:alert(1)' }, { url: 'http://example.org' },
+    { url: 'https:example.com' }, { url: 'https://name:pass@example.com' }, { url: 'https://example.com/a b' },
     { keyword: '🔥' }, { keyword: 'C++' }, { message: '🙂'.repeat(300) }]) {
     assert.ok(validate({ ...demoPosts[0], ...invalid }));
   }
@@ -252,4 +253,67 @@ test('profile pictures are accepted only from Instagram image hosts', async () =
   assert.equal(pictureUrl('https://scontent.xx.fbcdn.net/p.jpg'), 'https://scontent.xx.fbcdn.net/p.jpg');
   for (const bad of ['http://scontent.cdninstagram.com/p.jpg', 'https://evil.com/cdninstagram.com.jpg',
     'https://cdninstagram.com.evil.com/p.jpg', 'javascript:alert(1)', undefined, '']) assert.equal(pictureUrl(bad), null);
+});
+
+test('a pause or deletion during delivery cancels the remaining steps, even after reactivation', async t => {
+  const { db, api, advance, calls } = setup(t);
+  const rule = demoPosts[0];
+  for (const action of ['pause', 'delete']) {
+    for (const result of ['accepted', 'transient']) {
+      const id = String(500 + calls.length);
+      db.enqueue(owner, comment(rule.media, id));
+      const request = Promise.withResolvers();
+      api.dm = () => { calls.push('dm'); return request.promise; };
+      const sending = deliver(db, api, owner);
+      if (action === 'pause') db.saveRule({ ...rule, enabled: false });
+      else {
+        db.cancel(rule.media);
+        db.sql.exec('DELETE FROM rules WHERE media=?', rule.media);
+      }
+      advance(1000);
+      db.saveRule(rule);
+      if (result === 'accepted') request.resolve();
+      else request.reject(new ApiError('Busy', { retry: true }));
+      await sending;
+      const job = db.one('SELECT * FROM jobs WHERE comment=?', id);
+      assert.equal(job.status, 'cancelled');
+      assert.equal(job.due, null);
+      assert.equal(!!job.dmAt, result === 'accepted');
+      advance(60_000);
+    }
+  }
+  assert.deepEqual(calls, ['dm', 'dm', 'dm', 'dm']);
+});
+
+test('an expired token response cannot disable an account that has since reconnected', async t => {
+  const { db, api, advance, calls } = setup(t);
+  db.set('token', 'first');
+  db.enqueue(owner, comment());
+  const requests = Promise.withResolvers();
+  const old = { dm: () => requests.promise, comments: () => requests.promise };
+  const pending = [deliver(db, old, owner), poll(db, old, owner)];
+  db.set('token', 'replacement');
+  requests.reject(new ApiError('Expired', { code: 190 }));
+  await Promise.all(pending);
+  assert.ok(!db.get('authError'));
+  assert.equal(db.dashboard().rules[0].error, null);
+  advance(5000);
+  await deliver(db, api, owner);
+  assert.deepEqual(calls.map(call => call[0]), ['dm', 'reply']);
+});
+
+test('reconnecting mid-send leaves only the public reply for the new token', async t => {
+  const { db, api, advance, calls } = setup(t);
+  db.set('token', 'first');
+  db.enqueue(owner, comment());
+  await deliver(db, {
+    credential: 'first',
+    dm: async () => db.set('token', 'replacement'),
+    reply: async () => assert.fail('old token must not post a reply'),
+  }, owner);
+  assert.equal(db.nextJob().status, 'reply');
+  advance(30_000);
+  await deliver(db, api, owner);
+  assert.deepEqual(calls.map(call => call[0]), ['reply']);
+  assert.equal(db.dashboard().rules[0].sent, 1);
 });

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
 function sandbox(t) {
   const root = mkdtempSync(join(tmpdir(), 'comment-to-dm-'));
@@ -25,7 +25,7 @@ function sandbox(t) {
   };
   const node = (...args) => run(process.execPath, args);
   const git = (...args) => run('git', args);
-  return { cwd, home, node, git };
+  return { cwd, home, node, git, env };
 }
 
 test('setup keeps Worker keys private, outside the project and stable on repeated runs', t => {
@@ -97,4 +97,65 @@ test('Git hooks block forced secret files, staged tokens and deleted credentials
   assert.notEqual(push.code, 0);
   assert.match(push.output, /Secret check blocked commit/);
   assert.ok(!push.output.includes(token));
+});
+
+function fakeWrangler(t) {
+  const { cwd, home, node, env } = sandbox(t);
+  const bin = join(cwd, 'node_modules', 'wrangler', 'bin');
+  mkdirSync(bin, { recursive: true });
+  env.PATH = bin + delimiter + env.PATH;
+  writeFileSync(join(bin, 'wrangler.js'), `
+    const fs = require('node:fs');
+    if (process.argv[2] === 'secret') {
+      if (process.env.SCENARIO === 'existing') process.exit(0);
+      console.error(process.env.SCENARIO === 'offline' ? 'Network error' : 'Worker "comment-to-dm" not found.');
+      process.exit(1);
+    }
+    fs.writeFileSync('deploy-attempt', 'yes');
+    console.log('Ignore https://other.example.workers.dev');
+    const target = process.env.SCENARIO === 'wrong' ? 'https://other.example.workers.dev.invalid' : 'https://comment-to-dm.example.workers.dev';
+    fs.writeFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH, JSON.stringify({type:'deploy',version_id:'test',targets:[target]}));
+  `);
+  const goLive = scenario => {
+    env.SCENARIO = scenario;
+    return node('scripts/setup.js', 'go-live');
+  };
+  return { cwd, home, goLive, bin, node };
+}
+
+test('an existing Worker or failed check never creates replacement keys in a fresh checkout', t => {
+  const { cwd, home, goLive } = fakeWrangler(t);
+  for (const scenario of ['existing', 'offline']) {
+    const result = goLive(scenario);
+    assert.notEqual(result.code, 0);
+    assert.match(result.output, scenario === 'existing' ? /original project folder/ : /Could not check/);
+    assert.ok(!existsSync(join(cwd, 'deploy-attempt')));
+    assert.deepEqual(globSync('.config/comment-to-dm/*/secrets.json', { cwd: home }), []);
+  }
+});
+
+test('go-live only opens the confirmed Worker address and never prints the key', { skip: process.platform === 'win32' }, t => {
+  const { cwd, home, bin, goLive } = fakeWrangler(t);
+  for (const command of ['open', 'xdg-open']) {
+    writeFileSync(join(bin, command), '#!/bin/sh\nprintf "%s" "$1" > opened\n', { mode: 0o755 });
+  }
+  for (const command of ['pbcopy', 'wl-copy', 'xclip']) {
+    writeFileSync(join(bin, command), '#!/bin/sh\ncat > clipboard\n', { mode: 0o755 });
+  }
+  assert.notEqual(goLive('wrong').code, 0);
+  assert.ok(!existsSync(join(cwd, 'opened')) && !existsSync(join(cwd, 'clipboard')));
+  const result = goLive('new');
+  assert.equal(result.code, 0, result.output);
+  assert.equal(readFileSync(join(cwd, 'opened'), 'utf8'), 'https://comment-to-dm.example.workers.dev');
+  const [path] = globSync('.config/comment-to-dm/*/secrets.json', { cwd: home });
+  const { ADMIN_KEY } = JSON.parse(readFileSync(join(home, path)));
+  assert.equal(readFileSync(join(cwd, 'clipboard'), 'utf8'), ADMIN_KEY);
+  assert.ok(!result.output.includes(ADMIN_KEY));
+});
+
+test('standalone offline setup does not bypass the first-deployment safety check', t => {
+  const { cwd, goLive, node } = fakeWrangler(t);
+  assert.equal(node('scripts/setup.js', 'setup').code, 0);
+  assert.match(goLive('existing').output, /original project folder/);
+  assert.ok(!existsSync(join(cwd, 'deploy-attempt')));
 });

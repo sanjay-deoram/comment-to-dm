@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "wrangler dev --local --ip 127.0.0.1 --var DEMO:true",
-    "go-live": "node scripts/install-hooks.js && node scripts/setup.js setup && node scripts/setup.js go-live",
+    "go-live": "node scripts/install-hooks.js && node scripts/setup.js go-live",
     "setup": "node scripts/install-hooks.js && node scripts/setup.js setup",
     "protect": "node scripts/install-hooks.js",
     "check:secrets": "node scripts/check-secrets.js",

@@ -1,10 +1,26 @@
-import { DAY, errorText } from './instagram.js';
+import { ApiError, DAY, errorText } from './instagram.js';
 
 const MINUTE = 60_000;
 
-export function backoff(db, error) {
-  if (error.throttle) db.set('pausedUntil', Date.now() + 15 * MINUTE);
-  if (error.code === 190) db.set('authError', errorText(error));
+// Share one cooldown across the dashboard, scheduled checks and delivery.
+export async function accountRequest(db, api, request) {
+  const authError = db.get('authError');
+  if (authError) throw new ApiError(authError, { code: 190 });
+  if (db.get('pausedUntil') > Date.now()) {
+    throw new ApiError('Instagram has temporarily limited requests. Wait a few minutes, then refresh.', { throttle: true, retry: true });
+  }
+  const token = db.get('token');
+  // A reconnect can happen between the DM and its public reply, or between pages.
+  if (api.credential && api.credential !== token) {
+    throw new ApiError('The connection changed. Try again with the updated account.', { retry: true });
+  }
+  try {
+    return await request(api);
+  } catch (error) {
+    if (error.throttle && !(db.get('pausedUntil') > Date.now())) db.set('pausedUntil', Date.now() + 15 * MINUTE);
+    if (error.code === 190 && token === db.get('token')) db.set('authError', errorText(error));
+    throw error;
+  }
 }
 
 // Fetch one page per minute across the account. Rotate even on failures. A busy
@@ -16,9 +32,9 @@ export async function poll(db, api, owner) {
   db.sql.exec('UPDATE rules SET attempted=? WHERE media=?', now, rule.media);
 
   try {
-    const { rows, next } = await api.comments(rule.media, rule.cursor);
+    const { rows, next } = await accountRequest(db, api, client => client.comments(rule.media, rule.cursor));
     const current = db.one('SELECT * FROM rules WHERE media=?', rule.media);
-    if (!current?.enabled || current.since !== rule.since || current.attempted !== now) return;
+    if (!current?.enabled || current.revision !== rule.revision || current.attempted !== now) return;
     const cutoff = Math.max(rule.since, rule.checked - 2 * MINUTE, now - 7 * DAY);
     let more = !!next;
     for (const row of rows) {
@@ -30,10 +46,10 @@ export async function poll(db, api, owner) {
     db.sql.exec(`UPDATE rules SET cursor=?, scanStart=?, checked=?, error=NULL WHERE media=?`,
       more ? next : null, more ? started : null, more ? rule.checked : started, rule.media);
   } catch (error) {
-    backoff(db, error);
+    if (error.code === 190 && !db.get('authError')) return;
     // Restart an invalidated cursor without advancing the watermark.
-    if (error.code === 100) db.sql.exec('UPDATE rules SET cursor=NULL, scanStart=NULL WHERE media=?', rule.media);
-    db.sql.exec('UPDATE rules SET error=? WHERE media=?', errorText(error), rule.media);
+    if (error.code === 100) db.sql.exec('UPDATE rules SET cursor=NULL, scanStart=NULL WHERE media=? AND revision=?', rule.media, rule.revision);
+    db.sql.exec('UPDATE rules SET error=? WHERE media=? AND revision=?', errorText(error), rule.media, rule.revision);
   }
 }
 
@@ -57,20 +73,16 @@ export async function deliver(db, api, owner) {
     if (!job.dmAt) {
       db.set('nextDm', Date.now() + 5_000);
       db.sql.exec("UPDATE jobs SET status='sending' WHERE comment=?", job.comment);
-      await api.dm(owner.id, job.comment, job.message);
-      db.privateSent(job);
-      job.dmAt = Date.now();
-      job.tries = 0;
-      if (!job.reply) return;
-      if (!db.one('SELECT media FROM rules WHERE enabled=1 AND media=?', job.media)) return db.finish(job, 'cancelled');
+      await accountRequest(db, api, client => client.dm(owner.id, job.comment, job.message));
+      if (!db.privateSent(job)) return;
     }
     db.sql.exec("UPDATE jobs SET status='posting' WHERE comment=?", job.comment);
-    await api.reply(job.comment, job.reply);
+    await accountRequest(db, api, client => client.reply(job.comment, job.reply));
     db.finish(job, 'sent');
   } catch (error) {
-    backoff(db, error);
     const message = errorText(error);
-    if (error.uncertain) return db.finish(job, 'unknown', message);
+    if (error.uncertain) return db.finish(job, 'unknown', message + ' Check Instagram before replying manually.');
+    if (!db.one('SELECT 1 FROM jobs WHERE comment=? AND due IS NOT NULL', job.comment)) return;
     if (error.code === 190) return db.reschedule(job, Date.now(), message);
     if (error.retry && job.tries < 5) {
       const delay = Math.max(30_000 * 2 ** job.tries, error.throttle ? 15 * MINUTE : 0);

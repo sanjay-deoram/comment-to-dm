@@ -8,16 +8,22 @@ export function validate(rule) {
     return 'Recent comments can only be included when creating an active automation.';
   }
   for (const [field, limit] of Object.entries({ title: 80, keyword: 64, message: 900, url: 1000, reply: 300 })) {
-    if (typeof rule[field] !== 'string' || rule[field].length > limit) return `Invalid ${field}.`;
+    if (typeof rule[field] !== 'string') return 'Check the automation fields and try saving again.';
+    if (rule[field].length > limit) {
+      const label = { title: 'automation name', keyword: 'keyword', message: 'private message', url: 'resource link', reply: 'public reply' };
+      return `Shorten the ${label[field]} to ${limit} characters or fewer.`;
+    }
     rule[field] = rule[field].trim();
   }
   if (!rule.title || !normalize(rule.keyword)) return 'Add a name and a keyword containing letters or numbers.';
   if (normalize(rule.keyword) !== rule.keyword.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu, ' ')) {
     return 'Keep symbols and punctuation off the ends of the keyword.';
   }
-  if (!URL.canParse(rule.url) || new URL(rule.url).protocol !== 'https:' || /\s/.test(rule.url)) {
-    return 'Enter a full HTTPS resource link without spaces.';
+  if (!/^https:\/\/[^/]/i.test(rule.url) || /[\s\\]/.test(rule.url) || !URL.canParse(rule.url)) {
+    return 'Enter a full resource link starting with https:// and remove any spaces.';
   }
+  const link = new URL(rule.url);
+  if (link.username || link.password) return 'Remove the username and password from the resource link before sharing it.';
   if (new TextEncoder().encode(privateMessage(rule)).length > 1000) return 'Shorten the private message or link to fit 1,000 bytes.';
 }
 

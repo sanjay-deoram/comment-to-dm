@@ -20,7 +20,7 @@
     <form class="panel single" id="login" method="post" action="/api/login" hidden>
       <img src="/mark.svg" width="48" height="48" alt="">
       <h1>Open your workspace</h1>
-      <p>Sign in with the admin key generated during setup.</p>
+      <p>Paste the admin key copied during setup. Need it again? Run <code>npm run copy-admin</code> in your project folder.</p>
       <label>Admin key<input type="password" name="key" autocomplete="current-password" required></label>
       <p class="error" role="alert"></p>
       <button class="primary">Sign in</button>
@@ -53,16 +53,15 @@
         <section id="rules">
           <section id="onboard" class="panel" hidden aria-labelledby="onboardTitle">
             <h2 id="onboardTitle">Connect your Instagram</h2>
-            <p>About 10 minutes, and you only do it once. Stuck? Follow the <a href="https://github.com/sanjay-deoram/comment-to-dm/blob/main/docs/setup-guide.md" target="_blank" rel="noreferrer">setup guide with screenshots ↗</a>.</p>
+            <p>Keep this tab open. Follow the <a href="https://github.com/sanjay-deoram/comment-to-dm#readme" target="_blank" rel="noreferrer">setup guide with pictures ↗</a> in a second tab.</p>
             <ol class="checklist">
-              <li class="done"><strong>Dashboard deployed</strong><span>You’re signed in to your own private copy.</span></li>
-              <li><strong>Use a Business or Creator account</strong><span>In the Instagram app: Settings → Account type and tools → Switch to professional account. It’s free.</span></li>
-              <li><strong>Create a Meta app</strong><span>Open <a href="https://developers.facebook.com/apps/creation/" target="_blank" rel="noreferrer">Meta for Developers ↗</a> → Create app → choose the <em>Manage messaging &amp; content on Instagram</em> use case. When asked for a business portfolio, choose <em>I don’t want to connect a business portfolio yet</em>.</span></li>
-              <li><strong>Add yourself as a tester</strong><span>In your app: App roles → Roles → Add People → <em>Instagram Tester</em> → your Instagram username. Accept it on instagram.com under <a href="https://www.instagram.com/accounts/manage_access/" target="_blank" rel="noreferrer">Apps and websites → Tester invites ↗</a>. Do the same for any second account you’ll test comments from.</span></li>
-              <li><strong>Generate a token</strong><span>In your app: Use cases → Customize → <em>API setup with Unified login</em> (older apps: <em>Instagram Login</em>). Skip “Configure your app”. Open <em>Generate access tokens</em>, click Add account, sign in to Instagram, then click <em>Generate token</em> and copy it.</span></li>
-              <li><strong>Paste it here</strong>
+              <li class="done"><strong>Dashboard ready</strong><span>You’re signed in to your own copy.</span></li>
+              <li><strong>Create a Meta app</strong><span>Open <a href="https://developers.facebook.com/apps/creation/" target="_blank" rel="noreferrer">Create app ↗</a> and choose <em>Manage messaging &amp; content on Instagram</em>.</span></li>
+              <li><strong>Invite both Instagram accounts</strong><span>In Meta, open App roles → Roles → Add People. Choose <em>Instagram Tester</em> for your Business or Creator account and the account you’ll comment from. Sign in to each on Instagram and accept under <a href="https://www.instagram.com/accounts/manage_access/" target="_blank" rel="noreferrer">Tester invites ↗</a>.</span></li>
+              <li><strong>Generate a token for the account sending DMs</strong><span>In Meta, open Use cases → Customize → API setup with Unified login → Generate access tokens. Add your professional account and click <em>Generate token</em> beside its username.</span></li>
+              <li><strong>Paste the token here</strong>
                 <form id="quickConnect">
-                  <label class="sr">Access token<input type="password" autocomplete="off" required placeholder="Paste token (starts with IG or EAA)"></label>
+                  <label><span class="visually-hidden">Access token</span><input type="password" autocomplete="off" required placeholder="Paste token (starts with IG or EAA)"></label>
                   <button class="primary">Connect</button>
                   <p class="error" role="alert"></p>
                 </form>
@@ -70,7 +69,7 @@
               </li>
             </ol>
             <details class="advanced"><summary>Advanced options</summary>
-              <p>A Facebook Page token (starts with EAA) from an app using Facebook Login also works — paste it above. To keep the token out of the browser entirely, run <code>npx wrangler secret put INSTAGRAM_ACCESS_TOKEN</code> in the project folder; the dashboard connects within a minute.</p>
+              <p>You can also use a linked Facebook Page token or set the <code>INSTAGRAM_ACCESS_TOKEN</code> secret in Cloudflare for the first connection. <a href="https://github.com/sanjay-deoram/comment-to-dm/blob/main/docs/maintenance.md" target="_blank" rel="noreferrer">See advanced setup ↗</a></p>
             </details>
           </section>
           <div id="empty" class="panel single" hidden>
@@ -275,8 +274,8 @@
       </div>
       <form id="connect" method="post" action="/api/connect">
         <h3></h3>
-        <p>In the <a href="https://developers.facebook.com/apps/" target="_blank" rel="noreferrer">Meta App Dashboard ↗</a>, open Instagram Login, add your Business or Creator account and choose <strong>Generate token</strong>.</p>
-        <p>Paste an Instagram Login token or a Facebook Page token for a Page linked to your Instagram account. It’s encrypted before storage. Connecting alone sends no messages.</p>
+        <p>In the <a href="https://developers.facebook.com/apps/" target="_blank" rel="noreferrer">Meta App Dashboard ↗</a>, open Use cases → Customize → API setup with Unified login → Generate access tokens. Choose <strong>Generate token</strong> next to your professional account.</p>
+        <p>Paste the new token for the same Instagram account. Reconnecting resumes any pending deliveries.</p>
         <label>Access token<input type="password" name="token" autocomplete="off" required placeholder="Paste token"></label>
         <p class="error" role="alert"></p>
         <button class="primary">Connect Instagram</button>
@@ -287,6 +286,7 @@
         <p class="error" role="alert"></p>
       </div>
       <button id="logout" class="outline">Sign out</button>
+      <p id="logoutError" class="error" role="alert"></p>
     </div>
   </dialog>
   <div id="toast" role="status" hidden></div>

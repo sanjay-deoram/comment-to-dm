@@ -67,3 +67,14 @@ for (const kind of ['page', 'system user']) test(`a ${kind} token from the Worke
   const dm = calls.find(call => call.path === `/v27.0/${kind === 'page' ? 900 : 200}/messages`);
   assert.deepEqual(dm.body.recipient, { comment_id: '300' });
 });
+
+test('account discovery refuses ambiguous access and preserves expired Page token errors', async t => {
+  const { instagram } = await import('../src/instagram.js');
+  const client = instagram(token, 'v27.0');
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [{ id: '200' }, { id: '201' }] }));
+  await assert.rejects(client.profile(), /several Instagram accounts/);
+  request.mock.mockImplementation(async url => Response.json({
+    error: { code: url.includes('assigned_instagram_accounts') ? 100 : 190, message: 'Private provider details' },
+  }, { status: 400 }));
+  await assert.rejects(client.profile(), error => error.code === 190 && !error.message.includes('Private provider details'));
+});

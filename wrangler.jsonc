@@ -3,6 +3,7 @@
   "name": "comment-to-dm",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
+  "observability": { "logs": { "enabled": true }, "redact_query_string": true },
   "triggers": { "crons": ["* * * * *"] },
   "assets": { "directory": "./public" },
   "durable_objects": {

@@ -43,16 +43,25 @@ function notice(text) {
 }
 
 async function api(path, data) {
-  const response = await fetch('/api/' + path, data === undefined ? {} : {
+  const options = data === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
-  });
+  };
+  let response;
+  try {
+    response = await fetch('/api/' + path, { ...options, redirect: 'error', signal: AbortSignal.timeout(60_000) });
+  } catch {
+    throw new Error(data === undefined
+      ? 'Couldn’t reach your dashboard. Check your internet connection and refresh the page.'
+      : 'Couldn’t confirm the change. Check your connection and refresh the page before trying again.');
+  }
   if (response.status === 401 && path !== 'login') {
     document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+    if (!$('#workspace').hidden) $('#login .error').textContent = 'Your session ended. Sign in again with your admin key.';
     $('#workspace').hidden = true;
     $('#login').hidden = false;
   }
   const result = await response.json().catch(() => null);
-  if (!response.ok || !result) throw new Error(result?.error || 'Request failed. Please try again.');
+  if (!response.ok || !result) throw new Error(result?.error || 'The dashboard didn’t respond as expected. Refresh the page before trying again.');
   return result;
 }
 
@@ -61,11 +70,31 @@ async function submit(button, action, errorNode) {
   if (errorNode) errorNode.textContent = '';
   try { await action(); }
   catch (error) {
-    if (errorNode) {
+    if (!$('#login').hidden && button !== $('#login button')) return;
+    if (errorNode && !errorNode.closest('dialog:not([open])')) {
       errorNode.textContent = error.message;
       errorNode.scrollIntoView({ block: 'nearest' });
-    } else notice(error.message);
+    } else warning(error.message);
   } finally { button.disabled = false; }
+}
+
+function warning(message) {
+  const node = $('#warning');
+  node.textContent = message;
+  node.hidden = false;
+  node.scrollIntoView({ block: 'nearest' });
+}
+
+// A confirmed change is still saved if the follow-up request fails.
+async function refreshAfter(message) {
+  try {
+    await load();
+    notice(message);
+    return true;
+  } catch {
+    if ($('#login').hidden) warning(message + '. Couldn’t refresh your dashboard. Reload the page to see the change.');
+    return false;
+  }
 }
 
 function paintAvatars() {
@@ -190,13 +219,17 @@ function remember(list = []) {
 // One request per post, shared by the automation view and the post cards.
 function fetchStats(media) {
   if (!stats.has(media)) {
-    stats.set(media, api('stats?media=' + encodeURIComponent(media)).then(data => {
+    const pending = api('stats?media=' + encodeURIComponent(media)).then(data => {
       if (!data.insights) insights = false;
       return data;
     }, error => {
-      stats.delete(media);
+      if (stats.get(media) === pending) stats.delete(media);
       return { error: error.message };
-    }));
+    });
+    stats.set(media, pending);
+    setTimeout(() => {
+      if (stats.get(media) === pending) stats.delete(media);
+    }, 600_000);
   }
   return stats.get(media);
 }
@@ -249,7 +282,7 @@ function select(rule, reset = false) {
   $('#resource').href = rule.url;
   $('#resource').textContent = rule.url.replace(/^https:\/\//, '') + ' ↗';
   $('#stats').hidden = state.demo;
-  $('#stats').textContent = rule.sent + ' DMs sent · ' + (rule.checked ? 'Checked ' + time(rule.checked) : 'First check pending');
+  $('#stats').textContent = rule.sent.toLocaleString() + (rule.sent === 1 ? ' DM sent · ' : ' DMs sent · ') + (rule.checked ? 'Checked ' + time(rule.checked) : 'First check pending');
   $('#ruleError').textContent = rule.error || '';
   if (reset) $('#comment').value = rule.keyword;
   renderChat(rule);
@@ -317,9 +350,8 @@ ruleSearch.oninput = filterRules;
 $('.edit').onclick = () => edit(currentRule(), posts.get(selected));
 $('.switch').onclick = () => submit($('.switch'), async () => {
   const rule = currentRule();
-  await api('rules', { ...rule, enabled: !rule.enabled });
-  await load();
-  notice(rule.enabled ? 'Automation paused' : 'Automation activated');
+  await api('status', { media: rule.media, revision: rule.revision, enabled: !rule.enabled });
+  await refreshAfter(rule.enabled ? 'Automation paused' : 'Automation activated');
 });
 
 const activitySearch = $('#activitySearch');
@@ -338,14 +370,14 @@ function activityRow(job) {
   const when = el('small', time(job.created));
   when.append(el('span', ' · Comment ' + job.comment));
   const metrics = el('span', '');
-  const status = el('span', ' · ' + (job.status === 'sent' ? 'Sent' : job.dmAt ? 'Reply ' + (job.status === 'reply' ? 'pending' : job.status) : 'DM ' + job.status));
+  const step = job.status === 'reply' ? 'pending' : job.status;
+  const label = job.status === 'sent' ? 'Sent' : (job.dmAt ? 'DM sent · Reply ' : 'DM ') + step;
+  const status = el('span', ' · ' + label);
   status.className = 'status-inline';
   when.append(status);
   details.append(el('strong', job.title), when, metrics);
   renderCardMetrics(metrics, post || { media: job.media });
   if (job.error) details.append(el('p', job.error));
-  const step = job.status === 'reply' ? 'pending' : job.status;
-  const label = job.status === 'sent' ? 'Sent' : (job.dmAt ? 'DM sent · Reply ' : 'DM ') + step;
   row.append(cover, details, el('span', label));
   if (rule) {
     row.setAttribute('aria-label', `${job.title}, ${label}. Open automation`);
@@ -604,6 +636,7 @@ let indexTimer;
 
 function renderCover(element, post) {
   element.className = 'cover';
+  element.dataset.media = post.media;
   element.replaceChildren();
   const glyph = el('i', '');
   glyph.dataset.icon = post.type === 'Post' ? 'photo' : 'reel';
@@ -622,9 +655,12 @@ function renderCover(element, post) {
   img.loading = 'lazy';
   img.referrerPolicy = 'no-referrer';
   img.onerror = () => {
+    const failed = post.thumbnail;
     img.remove();
     freshThumbnail(post).then(thumbnail => {
-      if (thumbnail && thumbnail !== post.thumbnail && element.isConnected) renderCover(element, { ...post, thumbnail });
+      if (thumbnail && thumbnail !== failed && element.isConnected && element.dataset.media === post.media) {
+        renderCover(element, { ...post, thumbnail });
+      }
     });
   };
   img.src = post.thumbnail;
@@ -717,15 +753,15 @@ function cardAction(card) {
     ? `Edit “${rule.keyword}”${rule.enabled ? '' : ' · Paused'}` : '+ Add automation';
 }
 
-function libraryEnd() {
+function libraryEnd(warning) {
   clearTimeout(indexTimer);
   const query = search.value.trim();
-  libraryStatus.className = '';
-  libraryStatus.textContent = grid.childElementCount ? '' : query
+  libraryStatus.className = warning ? 'error' : '';
+  libraryStatus.textContent = warning || (grid.childElementCount ? '' : query
     ? library.indexing ? `No match yet. Still indexing older posts (${library.indexed} so far)…` : `No posts match “${query}”.`
-    : library.indexing ? 'Indexing your posts…' : 'No published posts found. Refresh after publishing a video.';
+    : library.indexing ? 'Indexing your posts…' : 'No published posts found. Refresh after publishing a video.');
   // A search with no match yet checks again as older posts are indexed.
-  if (!grid.childElementCount && library.indexing && !$('#library').hidden) {
+  if (!warning && !grid.childElementCount && library.indexing && !$('#library').hidden) {
     indexTimer = setTimeout(() => !$('#library').hidden && loadPosts({ page: library.page }), 3000);
   }
   renderPager();
@@ -830,7 +866,7 @@ async function loadPosts({ page = 1, refresh = false } = {}) {
     Object.assign(library, { page: result.page, pages: result.pages, total: result.total,
       indexing: result.indexing, indexed: result.indexed });
     library.loading = false;
-    libraryEnd();
+    libraryEnd(result.warning);
   } catch (error) {
     if (seq !== library.seq) return;
     grid.querySelector('.grid-loading')?.remove();
@@ -863,18 +899,18 @@ $('#manual').onclick = () => edit();
 const form = $('#editForm');
 const fields = form.elements;
 const editorError = $('#editForm .error');
-let creating;
+let editing;
 
 function updateScope() {
-  $('#recent').hidden = !creating || !fields.enabled.checked;
+  $('#recent').hidden = !!editing || !fields.enabled.checked;
   if ($('#recent').hidden) fields.includeRecent.checked = false;
-  $('#save').textContent = !creating ? 'Save changes'
+  $('#save').textContent = editing ? 'Save changes'
     : fields.includeRecent.checked ? 'Create and include past matches' : 'Create automation';
 }
 fields.enabled.onchange = fields.includeRecent.onchange = updateScope;
 
 function edit(rule, post) {
-  creating = !rule;
+  editing = rule;
   form.reset();
   form.querySelector('.fields').scrollTop = 0;
   editorError.textContent = '';
@@ -906,28 +942,27 @@ form.onsubmit = event => {
   event.preventDefault();
   const data = Object.fromEntries(new FormData(form));
   data.enabled = fields.enabled.checked;
-  data.create = creating;
+  data.create = !editing;
+  data.revision = editing?.revision;
   data.includeRecent = fields.includeRecent.checked;
   submit($('#save'), async () => {
     await api('rules', data);
     selected = data.media;
     $('#comment').value = data.keyword.trim();
     $('#editor').close();
-    await load();
+    if (!await refreshAfter(state.demo ? 'Saved in this demo' : 'Automation saved')) return;
     showView('rules');
     ruleSearch.value = '';
     filterRules();
     $('#list [aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
-    notice(state.demo ? 'Saved in this demo' : 'Automation saved');
   }, editorError);
 };
 $('#delete').onclick = () => {
   if (!confirm('Delete this automation and cancel queued replies for this post?')) return;
   submit($('#delete'), async () => {
-    await api('remove', { media: fields.media.value });
+    await api('remove', { media: fields.media.value, revision: editing.revision });
     $('#editor').close();
-    await load();
-    notice('Automation deleted');
+    await refreshAfter('Automation deleted');
   }, editorError);
 };
 
@@ -950,39 +985,27 @@ $('#settings').onclose = () => $('#connect').reset();
 $('#subscribe').onclick = () => submit($('#subscribe'), async () => {
   await api('subscribe', {});
   $('#settings').close();
-  await load();
-  notice('Account subscribed');
+  await refreshAfter('Account subscribed');
 }, $('#subscription .error'));
 
-$('#connect').onsubmit = event => {
-  event.preventDefault();
-  submit($('#connect button'), async () => {
-    const token = $('#connect input').value.trim();
-    $('#connect').reset();
-    await api('connect', { token });
-    $('#settings').close();
-    // A new token may carry the insights permission, so ask for stats again.
-    stats.clear();
-    insights = true;
-    await load();
-    notice('Instagram connected');
-  }, $('#connect .error'));
-};
-$('#quickConnect').onsubmit = event => {
-  event.preventDefault();
-  submit($('#quickConnect button'), async () => {
-    const input = $('#quickConnect input');
-    const token = input.value.trim();
-    input.value = '';
-    const { username } = await api('connect', { token });
-    await load();
-    notice('Connected @' + username + '. Now pick a post to automate.');
-  }, $('#quickConnect .error'));
-};
+for (const connection of [$('#connect'), $('#quickConnect')]) {
+  connection.onsubmit = event => {
+    event.preventDefault();
+    submit(connection.querySelector('button'), async () => {
+      const token = connection.querySelector('input').value.trim();
+      connection.reset();
+      const { username } = await api('connect', { token });
+      $('#settings').close();
+      stats.clear();
+      insights = true;
+      await refreshAfter('Connected @' + username);
+    }, connection.querySelector('.error'));
+  };
+}
 $('#logout').onclick = () => submit($('#logout'), async () => {
   await api('logout', {});
   location.reload();
-});
+}, $('#logoutError'));
 $('#login').onsubmit = event => {
   event.preventDefault();
   submit($('#login button'), async () => {

@@ -1,160 +1,141 @@
-# comment-to-dm
+# Comment to DM
 
-Send a different resource for each Instagram Reel or post, even when every caption says **“Comment DESIGN and I’ll DM you the playbook.”**
+When someone comments **checklist** on your Instagram Reel, send them your travel checklist in a direct message (DM). Pick a different link for each post, even if you use the same keyword.
 
-Each creator runs a private copy for one Instagram Business or Creator account. A matching top-level comment triggers one DM containing the resource link. Once Instagram accepts the DM, the app can reply publicly with “Sent! Check your DMs and message requests.”
+This guide takes you from a ZIP download to a real test DM. Cloudflare runs the app, so you can close your laptop afterward. One dashboard handles one Instagram account.
 
-| Reel | Comment | Resource sent privately |
-| --- | --- | --- |
-| Typography essentials | design | Typography playbook |
-| Building a color palette | design | Color playbook |
-| Layout & grids | design | Grid templates |
-| Brand identity basics | design | Brand workbook |
-| Designing with motion | design | Motion guide |
+[Set up your dashboard](#1-download-and-open-the-folder) · [Connect Instagram](#3-create-a-meta-app) · [Test a DM](#6-set-up-one-post) · [Get help](#troubleshooting)
 
-The Instagram media ID selects the automation. The keyword then determines whether to send. A person can request all five resources. One deployment handles multiple posts, and you can change the rules without redeploying.
+## Before you start
 
-**Already published a video asking people to comment “link”?** Pick it in **Posts & Reels** and add the automation. You can use the same process for each new video after publishing.
+Use a computer. Keep this guide open in one tab and open the links in new tabs.
 
-[System design guide](docs/system-design.md) · [Interactive architecture](docs/instagram-architecture.html) · [Five-Reel routing demo](docs/comment-routing.html). Open the HTML files locally in a browser to use the interactive controls.
+- **Your main Instagram account** sends the DMs. It needs a published post or Reel and a **Business** or **Creator** profile. To switch, open Instagram on your phone and go to **Profile → ☰ → Account type and tools → Switch to professional account**.
+- **A second Instagram account** leaves the test comment. The app ignores comments from your main account.
+- **[Cloudflare](https://dash.cloudflare.com/sign-up)** hosts your dashboard. Create an account and verify your email. You can start on the [free plan](https://developers.cloudflare.com/workers/platform/pricing/).
+- **[Meta for Developers](https://developers.facebook.com/)** gives your dashboard permission to use Instagram. Sign in with Facebook and complete registration if asked.
 
-![A live automation for a Reel with its stats, a matched test comment, the Instagram DM preview and the public reply](docs/dashboard.png)
+> **Already have a dashboard?** Use [sign-in and update instructions](docs/maintenance.md). Keep your original folder and private keys.
 
-## Try it locally
+## 1. Download and open the folder
 
-Install Node.js 22.19+ (Node 24 LTS recommended) and npm. Clone this repository or unzip the source, open the project directory and start the demo.
+1. [Download Node.js](https://nodejs.org/en/download). Choose **LTS**, then **Windows Installer (.msi)** or **macOS Installer (.pkg)**. Open the installer and accept the defaults.
+2. [Download Comment to DM as a ZIP](https://github.com/sanjay-deoram/comment-to-dm/archive/refs/heads/main.zip). On GitHub you can also click **Code → Download ZIP**. You don’t need Git.
+3. In **Downloads**, double-click the ZIP on Mac or right-click it and choose **Extract All** on Windows. Move the extracted folder somewhere you’ll keep it, such as **Documents**.
+4. Open the folder. You should see **package.json**, **public** and **src** together. If you see another folder named **comment-to-dm-main**, open that one.
 
-```sh
-npm ci
-npm run dev
-```
+Open a command window in that folder. You’ll paste one line into it.
 
-Open the local address Wrangler prints, usually <http://127.0.0.1:8787>. Click through the five example automations and try `DESIGN!`, `design 🙌` and `redesign`.
-
-To try an existing video, open **Posts & Reels** and choose **Comment “link” for my Figma starter kit**, enter `link` as the keyword and `https://example.com/figma` as the resource. Click **Create automation** and try `LINK!` in the preview.
-
-**The demo cannot send messages or connect an Instagram account.** Its links are placeholders. Edits stay in local Wrangler storage. A live deployment starts empty.
-
-## Go live
-
-**👉 Follow the [step-by-step setup guide](docs/setup-guide.md).** It has screenshots of every Meta screen and fixes for the common snags. It takes about 20 minutes and is free.
-
-The short version:
-
-```sh
-npm ci
-npm run go-live      # creates keys, signs in to Cloudflare, deploys, opens your dashboard
-```
-
-1. Sign in to the dashboard with the admin key, which `go-live` copies to your clipboard.
-2. Create a Meta app with the **Manage messaging & content on Instagram** use case. Skip the business portfolio.
-3. Add your creator account and a test account as **Instagram Testers**, then accept the invites on instagram.com.
-4. Open **Use cases → Customize → API setup with Unified login → Generate access tokens**, generate a token and paste it into the dashboard.
-5. Pick a Reel, add a keyword and link, and comment from your test account.
-6. Add `https://<your-worker>.workers.dev/privacy` as your privacy policy URL in Meta, then **Publish** the app so all followers get DMs.
-
-Meta documents Standard Access for professional accounts you manage and add to your app. App mode, permissions and review status can affect access to real commenters. Each creator should use their own app and deployment. Serving unrelated accounts from a shared app requires [Advanced Access and review](https://developers.facebook.com/documentation/instagram-platform/overview).
-
-<details>
-<summary><strong>Advanced: Facebook Page tokens, or keeping the token out of the browser</strong></summary>
-
-If you already have a Meta app that uses **Facebook Login**, with your Instagram account linked to a Facebook Page, you can use a Page access token instead. It starts with `EAA` and needs `instagram_basic`, `instagram_manage_comments`, `instagram_manage_messages`, `pages_show_list` and `pages_read_engagement`. Grant only these. A Page token made from a long-lived user token does not expire.
-
-Either token type can be stored as a Cloudflare secret instead of being pasted into the dashboard:
-
-```sh
-npx wrangler secret put INSTAGRAM_ACCESS_TOKEN   # paste at the hidden prompt
-```
-
-Within a minute, the scheduled check connects the account and encrypts the token into the workspace. The app works out the Page ID and Instagram account ID from the token. Subscribing to webhooks from the dashboard needs an Instagram Login token. Scheduled checks work with both.
-
-</details>
-
-### Adding automations to existing or new videos
-
-![Posts and Reels: a searchable grid of Reels with thumbnails, views, likes and comments, three with automations and the rest ready for one](docs/posts-and-reels.png)
-
-1. Open **Posts & Reels** or **New automation**. Posts show 20 to a page, newest first. Use the page numbers below the grid to go back in time, or **Refresh** after publishing. Search covers every post by caption, Instagram URL or numeric media ID. If you know the media ID, **Enter media ID** also works.
-2. Click a video. The editor opens with that post selected. A video with an automation opens its existing rule for editing.
-3. Enter the keyword, such as `link`, and an HTTPS resource link. Test the link in a signed-out window first. The app appends it to the private message. Leave the public reply blank for DM-only delivery.
-4. Leave **Active for new comments** checked. By default, only comments from activation onward qualify. To include earlier requests, check **Also reply to matches from the past 7 days** when creating the rule. This can send real DMs and public replies to past commenters on that post. [Instagram’s seven-day window](https://developers.facebook.com/documentation/instagram-platform/private-replies) starts with each comment, regardless of the age of the video.
-5. Save and check the preview. From a second Instagram account, leave a new top-level comment. Check the DM or message requests, the public reply and **Activity**. The connected account’s own comments are ignored.
-6. Repeat for each video with its own resource. Test a second Reel using the same keyword and an account outside the app’s tester roles to verify routing and production permissions.
-
-**Activity** lists the 20 latest matched comments with each one's DM and public reply status. Search it by post name, comment ID or status, such as `failed`.
-
-![Activity: the latest matched comments on a Reel with post stats and their delivery status](docs/activity.png)
-
-**Timing.** The default schedule reads one page of comments per minute, rotating across active posts. Five quiet posts get checked about once every five minutes. Additional pages, usage limits and delivery queues can add time. [Instagram returns at most 50 comments per page](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-media/comments). For a high-volume launch, use webhooks if your app qualifies.
-
-## Optional faster delivery with webhooks
-
-Meta’s [webhook setup guide](https://developers.facebook.com/documentation/instagram-platform/webhooks/setup) requires a live app, Advanced Access for comment notifications, and business verification for production. Scheduled checks work independently of webhook setup.
-
-1. Run `npx wrangler secret put META_APP_SECRET` and enter the Meta App Secret used to sign webhook requests. Keep it separate from your access token and admin key.
-2. In the Instagram webhook settings, use `https://<your-worker-host>/webhook` as the callback and `WEBHOOK_VERIFY_TOKEN` from your private Worker key file as the verify token. Choose the **comments** field with values included.
-3. Reload the deployed dashboard. Open your account menu and click **Subscribe account**. This enables notifications for the connected Instagram account using `/subscribed_apps`.
-4. Leave a new matching comment and check the last event time in the account menu. Meta’s sample events may have a different account ID and will be ignored.
-
-The Worker verifies the raw request’s SHA-256 signature. Polling continues as a fallback. Both paths share the same durable comment ID record.
-
-## Costs and limits
-
-There is **no monthly contact limit in this app**, subscription to a chatbot service or AI inference bill. This is a focused keyword responder. [Manychat’s pricing](https://manychat.com/pricing) counts active contacts. Here you use your own Meta and Cloudflare quotas.
-
-- [Meta’s private reply rules](https://developers.facebook.com/documentation/instagram-platform/private-replies) allow one initial private reply per eligible comment within seven days for posts and Reels. Non-followers may receive it in Requests. No further automated messages are sent.
-- [Meta’s published rate limits](https://developers.facebook.com/docs/graph-api/overview/rate-limiting) list 750 private replies per hour per professional account for posts and Reels. The queue spaces DM attempts at least five seconds apart. Other API, account and anti-spam limits can reduce throughput.
-- Cloudflare’s Free plan is enough for one Instagram account with normal comment volume. See the next section.
-
-### Cloudflare Free plan
-
-The every-minute schedule runs on [Workers Free](https://developers.cloudflare.com/workers/platform/pricing/) and [Durable Objects Free](https://developers.cloudflare.com/durable-objects/platform/pricing/). The Durable Object uses SQLite storage, which the Free plan requires. Limits change, so check the linked pricing pages.
-
-| Free limit | This app’s typical use |
+| On a Mac | On Windows |
 | --- | --- |
-| 5 Cron Triggers per account | 1 |
-| 100,000 Worker requests per day | About 1,440 from the schedule, plus dashboard and webhook requests |
-| 10 ms CPU per invocation | A few SQLite queries, token decryption and up to 50 comments per check. Time spent waiting on Instagram does not count. |
-| 50 subrequests per invocation | About 1 Instagram call per check and up to 2 per delivery (DM and optional public reply) |
-| 100,000 Durable Object requests per day | About 1,440 checks plus one alarm per delivery. DMs are spaced at least five seconds apart, so at most about 720 per hour. |
-| 13,000 GB-s Durable Object duration per day | A few hundred GB-s at one check per minute |
-| 5 million rows read and 100,000 rows written per day | A few thousand writes for checks, plus several per matched comment |
-| 5 GB storage | Small. Finished jobs are deleted after eight days. |
+| In Finder, go back one level. Right-click the folder you just opened. Choose **Services → New Terminal at Folder**. It may also appear directly in the menu. | Stay inside the folder. Click the address bar at the top of File Explorer, type `cmd` and press **Enter**. A Command Prompt window opens. |
 
-When a daily allowance runs out, requests fail until it resets at 00:00 UTC. Comments stay on Instagram and polling resumes from its saved cursor, so later DMs are delayed rather than lost, within Meta’s seven-day reply window. A check that exceeds its CPU limit fails alone, and the next one retries. Cron runs are best effort and can start a few seconds late.
+![On Mac, choose New Terminal at Folder. On Windows, type cmd in the address bar above the files.](docs/images/open-folder.svg)
 
-Watch usage under **Workers & Pages → comment-to-dm → Metrics** in the Cloudflare dashboard, or stream runs with `npx wrangler tail`. If you see CPU limit errors, approach a daily allowance or plan a high-volume launch, upgrade to [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) at $5 per month.
+## 2. Start your dashboard and sign in
 
-## Delivery and privacy
+Copy this whole line, paste it into that window and press **Enter**.
 
-- Each post has one keyword or phrase. Matching ignores case, surrounding punctuation, emoji and repeated whitespace. Extra words do not match. Choose a distinct opt-in phrase. For example, `design` matches `Design!` and skips `redesign` and `no design`.
-- A new active rule can optionally include recent matches in its first scan. Resuming a paused rule or changing its keyword starts fresh. The app skips nested replies, self-comments, missing author IDs and comments marked hidden. It uses the Instagram timestamp when available and the notification time for webhooks without a comment timestamp.
-- Each distinct matching comment can trigger a reply. Replayed events for the same comment are ignored. Pausing or deleting a rule cancels queued work for that post. Requests already sent to Instagram cannot be recalled. Editing a link leaves previously queued messages unchanged.
-- A successful send means Meta accepted the request. It does not confirm that the recipient read it. The app retries explicit transient errors up to five times and pauses on rate limits. A public reply retry never repeats a confirmed DM. If Activity says **unknown**, check Instagram manually before replying.
-- The Worker stores the Instagram token encrypted with AES-GCM using `TOKEN_KEY`. The dashboard uses a signed, seven-day HttpOnly session cookie. The Worker keeps rules, counters, comment IDs, delivery state and outgoing message snapshots. It does not save commenters’ handles, their comment text or a contact list. Daily cleanup removes completed jobs older than eight days.
-- Dashboard tokens normally last 60 days. The Worker attempts [token renewal](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login) after two days and then every 30 days. If Instagram revokes the token, reconnect the same account from the account menu. Keep `TOKEN_KEY` unchanged on updates.
-- Never set `DEMO=true` on a public deployment. When retiring a deployment, pause rules, revoke the token in Meta, remove any webhook subscription and remove the Worker and its stored data in Cloudflare.
+```sh
+npm ci && npm run go-live
+```
 
-## Protecting your keys
+1. Let the text scroll. If Cloudflare opens in your browser, sign in and click **Allow**. Return to the command window.
+2. If asked to register a **workers.dev** address, answer **yes**. Pick a short available name and confirm. It will be part of your public web address.
+3. Wait for **Your dashboard**. Open the address printed there if it didn’t open automatically. Bookmark it.
+4. Setup copied your **admin key** for you. Click **Admin key**, paste with **⌘ V** or **Ctrl V**, then click **Sign in**. If you copied something else, run `npm run copy-admin` in the same window.
 
-- **Storage.** The generated file lives under `~/.config/comment-to-dm/<checkout-id>/secrets.json`. It contains plaintext Worker keys with owner-only permissions on macOS and Linux. Setup derives the ID from the checkout’s absolute path. Running setup again in the same place preserves the keys. Your Instagram token belongs only in the dashboard or the `INSTAGRAM_ACCESS_TOKEN` Worker secret. Never share the private file, Wrangler state, clipboard contents or a signed-in session.
-- **Moving or upgrading.** Preserve the original `TOKEN_KEY` to decrypt the stored Instagram token. If you move the project, run `npm run deploy -- --dry-run` to locate the expected file and restore your private backup before deploying. If you have a legacy `.secrets.json`, setup stops and prints the destination. Move the file there privately, keep permissions at `0600` on macOS/Linux and run setup again.
-- **Git.** Run `npm run protect` in each clone, or run `npm run setup` to install the same checks. The pre-commit hook scans the index. The pre-push hook checks outgoing commits and their ancestors, including earlier versions of deleted files. Run `npm run check:secrets` to scan the index and all local refs yourself. Custom hooks are preserved. If you have them, integrate `node scripts/check-secrets.js --pre-commit` and `node scripts/check-secrets.js --pre-push` into the respective hooks, passing Git’s original stdin to the pre-push check.
-- **Limits.** These local checks look for sensitive filenames, generated keys and common credential patterns. They can miss secrets or be bypassed. Review staged changes privately and enable [GitHub push protection](https://docs.github.com/en/code-security/how-tos/secure-your-secrets/work-with-leak-prevention/push-protection-on-the-command-line) where available. Share a clean `git archive` after checking the committed files. The dashboard’s [asset allowlist](public/.assetsignore) limits what Wrangler serves publicly.
-- **If a credential is exposed**, [revoke or rotate it immediately](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository). Deleting it in a later commit leaves it in history. For an exposed Instagram token, revoke it in Meta and reconnect with a fresh token. For an exposed Worker key file, replace the affected keys, redeploy and reconnect Instagram if the encryption key changed.
+<img src="docs/images/sign-in.png" width="400" alt="Click the Admin key field marked 1, paste, then click Sign in marked 2.">
 
-## Maintenance
+**You should see “Connect your Instagram.”** Leave that tab open. Save a [private backup of your key file](SECURITY.md#back-up-or-restore-your-keys) in a password manager. Setup prints its location. Clear your clipboard and its history.
 
-Run `npm ci`, `npm test` and `npm run check` after pulling changes. The tests use local SQLite and the Workers runtime with mocked Instagram requests. The check bundles a deployment without publishing. Deploy updates with `npm run deploy` and the **original** secret file. If moving machines, restore the file before deploying.
+> Your **admin key** opens your dashboard. The **access token** you’ll get from Meta connects Instagram. Keep both private. Paste them only on your own dashboard, never into chat, screenshots or a support request.
 
-| Symptom | What to check |
+## 3. Create a Meta app
+
+1. Open [Create app](https://developers.facebook.com/apps/creation/). Give it a name such as **My travel links** and confirm your email.
+2. Under **Use cases**, choose **Manage messaging & content on Instagram**.
+3. If offered, choose **I don’t want to connect a business portfolio yet**. Follow the remaining prompts and open your new app.
+
+## 4. Invite both Instagram accounts
+
+In your Meta app, open **App roles → Roles → Add People**. Select **Instagram Tester** at the bottom. Enter your main Instagram username and click **Add**. Repeat for your second account.
+
+<img src="docs/images/meta-instagram-tester.png" width="540" alt="The Instagram Tester option is under Additional roles, below the plain Tester option.">
+
+**Accept both invitations.** On your computer, sign in to Instagram as your main account. Open [Apps and websites](https://www.instagram.com/accounts/manage_access/), click **Tester invites → Accept**, then switch accounts and repeat. Switch back to your **main account** before continuing.
+
+## 5. Connect your main account
+
+1. Return to [your Meta app](https://developers.facebook.com/apps/). Click **Use cases → Customize** beside the Instagram use case.
+2. Click **API setup with Unified login**. Older apps may say **API setup with Instagram Login**.
+
+   ![In Customize use case, select API setup with Unified login in the left column.](docs/images/meta-use-case.png)
+
+3. Open **Generate access tokens**. For this test you can skip **Configure your app** if Meta lets you proceed.
+
+   ![Open the second section, Generate access tokens, outlined in red.](docs/images/meta-unified-login.png)
+
+4. Click **Add account** if needed. Check that the username belongs to the account **sending** DMs. Click **Generate token** beside it, approve access, tick **I understand** if shown, and copy the token.
+5. Return to your dashboard. Paste into the last box and click **Connect**. Clear your clipboard.
+
+<img src="docs/images/setup-checklist.png" width="620" alt="In the last step of Connect your Instagram, paste the Meta token in field 1 and click Connect at 2.">
+
+**Check the username on your dashboard.** You should see your main account and **Create your first automation**. Nothing has been sent yet.
+
+## 6. Set up one post
+
+Click **Posts & Reels**, then choose a published post with **+ Add automation**. Search by caption or paste the Instagram post link if you can’t find it.
+
+![Click Posts & Reels on the left, then the card for My travel checklist.](docs/images/choose-post.png)
+
+| Field | What to enter for the test |
 | --- | --- |
-| No new matches | Check the rule’s last check time, the media ID, activation time and keyword. Try a new comment from another account. |
-| No posts or permissions error | Check Instagram Login, the account’s tester role, granted permissions, app mode and token type. |
-| DM sent, reply failed | Inspect Activity. Check comment visibility and moderation permissions before replying manually. |
-| No webhook events | Verify the callback, signing secret, Advanced Access, field subscription and account subscription. Scheduled checks continue. |
-| Lost admin key | Restore your private backup or generate a new random `ADMIN_KEY` in the file and redeploy. Preserve `TOKEN_KEY`. |
+| Automation name | Keep the suggested name or type `My travel checklist`. |
+| Keyword | Use `test1234` so a follower is unlikely to trigger it by accident. |
+| Resource link | Paste your own link starting with `https://`. Open it in a private browser window to check that others can see it. |
+| Private message | Try “Here’s your travel checklist.” The app adds your link underneath. |
+| Public reply | Clear the suggested text to send just a DM. |
 
-The project targets Instagram Graph API `v27.0`. The version and schedule are in [wrangler.jsonc](wrangler.jsonc). The frontend is plain JavaScript and CSS. There are no production npm dependencies.
+Leave **Active for new comments** checked. Leave **Also reply to matches from the past 7 days** **unchecked**. Turning it on can send real messages to earlier commenters.
 
-[MIT license](LICENSE)
+Click **Create automation**. The example link in the picture is a placeholder.
+
+<img src="docs/images/create-rule.png" width="500" alt="Enter the keyword at 1, paste your link at 2, leave past matches unchecked, then click Create automation at 3.">
+
+## 7. Check a real DM
+
+1. On Instagram, switch to your **second account**. Open the exact post you picked.
+2. Leave a **new comment** containing only `test1234`. Start a fresh comment instead of replying to someone. The dashboard’s **Test a comment** box only shows a preview.
+3. With one active post, give it a couple of minutes. Check the second account’s **Messages** and **Requests**. Open the link.
+4. On your dashboard, click **Activity → Refresh**. **Sent** means Instagram accepted the message.
+
+![Open Activity at 1, click Refresh at 2 and check the Sent status at 3.](docs/images/check-delivery.png)
+
+## 8. Let followers use it
+
+1. In your Meta app, click the **gear → App settings → Basic**. Complete the required fields, including category and icon if requested.
+2. Open your bookmarked dashboard address and add `/privacy` at the end. Read the page and make sure it describes how you handle data. Copy the full address into **Privacy policy URL**.
+3. Under **User data deletion**, choose **Data deletion instructions URL**. Paste the same address with `#deletion` added at the end, so it ends in `/privacy#deletion`. Click **Save changes**.
+4. Click **Publish** in the left menu, or switch **App Mode** to **Live** on older apps. Complete any **Required actions** Meta shows.
+
+<img src="docs/images/meta-sidebar.png" width="290" alt="The gear near the bottom opens App settings. The box with an upward arrow above it opens Publish.">
+
+Ask someone outside your tester list to comment `test1234` and confirm they receive the DM. [Meta’s access rules](https://developers.facebook.com/documentation/instagram-platform/overview) can limit who receives replies even after publishing.
+
+Once that works, open the automation and click **Edit**. Change the keyword to `checklist`, click **Save changes**, then invite followers to comment. Repeat [step 6](#6-set-up-one-post) for each post. To stop replies, click the **Active** switch.
+
+## Troubleshooting
+
+| What happened | What to do |
+| --- | --- |
+| The window says `npm` is missing | Finish installing Node.js LTS. Close the command window and reopen it from [step 1](#1-download-and-open-the-folder). |
+| It can’t find `package.json` or the lock file | Open the extracted folder containing **package.json** and **package-lock.json**, then repeat step 2. |
+| The admin key didn’t work | Run `npm run copy-admin` from your original folder, then paste into **Admin key**. |
+| No tester invite | Check the username under **App roles**, switch to that account on Instagram’s website and refresh [Tester invites](https://www.instagram.com/accounts/manage_access/). |
+| Token expired or permissions missing | Repeat [step 5](#5-connect-your-main-account). If connected, click your dashboard username, paste the new token and click **Update token**. |
+| Activity is empty | Check **Active**, the post and the exact keyword. Leave a new comment from the second account. The app checks one page of comments per minute, rotating through active posts. |
+| Activity says **unknown** | Check Instagram before replying manually. The send may already have worked. |
+| Only testers get DMs | Check **Publish**, **Required actions** and your app’s permissions in Meta. |
+
+[Updates, demo and advanced options](docs/maintenance.md) · [Key recovery and security](SECURITY.md) · [How delivery works](docs/system-design.md) · [MIT license](LICENSE)

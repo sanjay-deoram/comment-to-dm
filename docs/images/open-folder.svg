@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 268" role="img" aria-labelledby="title desc">
+  <title id="title">Open a command window in the project folder</title>
+  <desc id="desc">Mac users right-click the extracted folder and choose New Terminal at Folder under Services. Windows users open the folder, type cmd in the File Explorer address bar and press Enter.</desc>
+  <rect width="880" height="268" rx="16" fill="#f3f4f7"/>
+  <g font-family="Arial, sans-serif" fill="#18202b" font-size="17">
+    <g font-size="19" font-weight="bold">
+      <text x="26" y="37">Mac · Finder</text>
+      <text x="462" y="37">Windows · File Explorer</text>
+    </g>
+    <g fill="white" stroke="#d3d8df">
+      <rect x="24" y="56" width="396" height="188" rx="10"/>
+      <rect x="460" y="56" width="396" height="188" rx="10"/>
+    </g>
+    <rect x="37" y="70" width="370" height="40" rx="6" fill="#e7efff"/>
+    <path d="M51 80h11l4 4h14v18H51z" fill="#47aef5"/>
+    <text x="91" y="96">comment-to-dm-main</text>
+    <path d="M117 103l21 15-10 2-5 9z" stroke="white" stroke-width="2" fill="#151515"/>
+    <rect x="93" y="126" width="303" height="96" rx="9" fill="#f3f4f7" stroke="#d3d8df"/>
+    <text x="114" y="157">Services</text>
+    <path d="M363 149l6 6 6-6" stroke="#475569" stroke-width="2" fill="none"/>
+    <text x="114" y="201" font-weight="bold">New Terminal at Folder</text>
+    <path d="M491 90h20m-11-8-9 8 9 8" fill="none" stroke="#475569" stroke-width="2"/>
+    <text x="544" y="97" font-family="monospace" font-size="20">cmd</text>
+    <path stroke="#151515" d="M585 78v24"/>
+    <rect x="740" y="78" width="82" height="25" rx="5" fill="#f3f4f7" stroke="#d3d8df"/>
+    <text x="753" y="96" font-size="15">Enter ↵</text>
+    <g fill="#f9bd39"><path d="M487 132h10l4 4h12v14h-26z"/><path d="M487 166h10l4 4h12v14h-26z"/></g>
+    <path d="M490 199h13l7 7v16h-20z" fill="#f3f4f7" stroke="#94a3b8"/>
+    <text x="528" y="148">public</text><text x="528" y="182">src</text><text x="528" y="217">package.json</text>
+    <g fill="none" stroke="#dc303a" stroke-width="3">
+      <rect x="101" y="172" width="287" height="42" rx="7"/>
+      <rect x="528" y="69" width="310" height="43" rx="7"/>
+    </g>
+  </g>
+</svg>

@@ -25,6 +25,11 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS newest ON media(date DESC, media DESC);
     `);
+    // Existing workspaces predate the edit check. Give each save a new revision
+    // so an old tab cannot overwrite a change or recreate a deleted automation.
+    if (!sql.exec('PRAGMA table_info(rules)').toArray().some(column => column.name === 'revision')) {
+      sql.exec("ALTER TABLE rules ADD COLUMN revision TEXT NOT NULL DEFAULT ''");
+    }
     if (demo && !this.get('seeded')) {
       for (const post of demoPosts.slice(0, 5)) this.saveRule(post);
       this.set('seeded', true);
@@ -65,7 +70,7 @@ export class Store {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(media) DO UPDATE SET type=excluded.type, date=excluded.date, link=excluded.link,
           caption=excluded.caption, title=excluded.title, thumbnail=excluded.thumbnail, likes=excluded.likes,
-          comments=excluded.comments, seen=MAX(seen, excluded.seen)`,
+          comments=excluded.comments, seen=MAX(coalesce(seen, 0), excluded.seen)`,
         post.media, post.type, post.date || '', post.link || null, post.caption || '', post.title,
         post.thumbnail || null, post.likes ?? null, post.comments ?? null, generation);
     }
@@ -75,9 +80,8 @@ export class Store {
   // or a media ID. total counts every indexed match, so the pager knows how many pages exist.
   posts({ query = '', page = 1, limit = 20 } = {}) {
     const code = query.match(/instagram\.com\/(?:reels?|p|tv)\/([\w-]+)/i)?.[1];
-    const like = '%' + query.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%';
-    const where = `WHERE (? = '' OR (? IS NOT NULL AND instr(link, ?) > 0) OR (? IS NULL AND (lower(caption) LIKE ? ESCAPE '\\' OR media = ?)))`;
-    const args = [query, code ?? null, `/${code}/`, code ?? null, like, query];
+    const where = code ? 'WHERE instr(link, ?) > 0' : 'WHERE instr(lower(caption), ?) > 0 OR media = ?';
+    const args = code ? [`/${code}/`] : [query.toLowerCase(), query];
     const total = this.one(`SELECT COUNT(*) AS n FROM media ${where}`, ...args).n;
     const pages = Math.max(1, Math.ceil(total / limit));
     page = Math.min(Math.max(1, Math.floor(page) || 1), pages);
@@ -93,17 +97,14 @@ export class Store {
       .toArray().map(media);
   }
 
-  // Newest first, 30 at a time, searchable by post name, comment ID or status.
+  // Newest first, searchable by post name, comment ID or status.
   activity({ query = '', limit = 20 } = {}) {
-    const like = '%' + query.toLowerCase().replace(/[\\%_]/g, '\\$&') + '%';
-    const status = { sent: 'sent', failed: 'failed', pending: 'pending', expired: 'expired', unknown: 'unknown', cancelled: 'cancelled' }[query.toLowerCase()];
     const activity = this.sql.exec(`SELECT title,media,comment,created,status,error,dmAt,due FROM jobs
-      WHERE (? = '' OR lower(title) LIKE ? ESCAPE '\\' OR comment = ? OR status = ?)
+      WHERE instr(lower(title), ?) > 0 OR comment = ? OR status = ?
       ORDER BY created DESC, comment DESC LIMIT ?`,
-      query, like, query, status ?? null, limit).toArray();
+      query.toLowerCase(), query, query.toLowerCase(), limit).toArray();
     return { activity, posts: this.postsFor(activity.map(row => row.media)) };
   }
-
 
   one(query, ...params) {
     return this.sql.exec(query, ...params).toArray()[0];
@@ -123,13 +124,13 @@ export class Store {
     // Only a new, explicitly opted-in rule can start before its activation.
     const since = Date.now() - (rule.create === true && enabled && rule.includeRecent === true ? 7 * DAY : 0);
     if (!enabled) this.cancel(media);
-    this.sql.exec(`INSERT INTO rules (media, title, keyword, message, url, reply, enabled, since)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    this.sql.exec(`INSERT INTO rules (media, title, keyword, message, url, reply, enabled, since, revision)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(media) DO UPDATE SET title=excluded.title, keyword=excluded.keyword,
-        message=excluded.message, url=excluded.url, reply=excluded.reply, enabled=excluded.enabled,
+        message=excluded.message, url=excluded.url, reply=excluded.reply, enabled=excluded.enabled, revision=excluded.revision,
         since=CASE WHEN enabled=0 OR keyword<>excluded.keyword THEN excluded.since ELSE since END,
         cursor=NULL, scanStart=NULL, error=NULL`,
-      media, title, keyword, message, url, reply, Number(enabled), since);
+      media, title, keyword, message, url, reply, Number(enabled), since, crypto.randomUUID());
   }
 
   cancel(media) {
@@ -149,7 +150,7 @@ export class Store {
   }
 
   dashboard() {
-    const rules = this.sql.exec(`SELECT media,title,keyword,message,url,reply,enabled,since,sent,checked,error
+    const rules = this.sql.exec(`SELECT media,title,keyword,message,url,reply,enabled,since,sent,checked,error,revision
       FROM rules ORDER BY rowid`).toArray();
     const { activity } = this.activity();
     return {
@@ -158,7 +159,7 @@ export class Store {
       // Index rows for every automation and Activity row, for thumbnails, type and stats.
       posts: this.postsFor([...rules.map(r => r.media), ...activity.map(row => row.media)]),
       queued: this.one('SELECT COUNT(*) AS n FROM jobs WHERE due IS NOT NULL').n,
-      authError: this.get('authError'),
+      authError: this.get('tokenError') || this.get('authError'),
       pausedUntil: this.get('pausedUntil') || 0, refreshError: this.get('refreshError'),
       subscribed: !!this.get('subscribed'), lastEvent: this.get('lastEvent'),
     };
@@ -173,9 +174,19 @@ export class Store {
   }
 
   privateSent(job) {
+    // A pause or deletion during the send permanently cancels the rest of this job,
+    // even when the post already has a new active rule by the time Instagram answers.
+    job.dmAt = Date.now();
+    job.tries = 0;
+    if (!this.one("SELECT 1 FROM jobs WHERE comment=? AND status='sending'", job.comment)) {
+      this.sql.exec('UPDATE jobs SET dmAt=?, status=?, due=NULL WHERE comment=?',
+        job.dmAt, job.reply ? 'cancelled' : 'sent', job.comment);
+      return false;
+    }
     this.sql.exec(`UPDATE jobs SET dmAt=?, status=?, tries=0, error=NULL, due=? WHERE comment=?`,
-      Date.now(), job.reply ? 'reply' : 'sent', job.reply ? Date.now() : null, job.comment);
+      job.dmAt, job.reply ? 'reply' : 'sent', job.reply ? job.dmAt : null, job.comment);
     this.sql.exec('UPDATE rules SET sent=sent+1 WHERE media=?', job.media);
+    return !!job.reply;
   }
 
   reschedule(job, due, error) {

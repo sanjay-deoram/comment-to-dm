@@ -3,7 +3,7 @@ import { Store } from './store.js';
 import { ApiError, DAY, commentsFromWebhook, errorText, instagram, tokenKind, validId } from './instagram.js';
 import { seal, unseal } from './security.js';
 import { validate } from './rules.js';
-import { backoff, deliver, dueTime, poll } from './automation.js';
+import { accountRequest, deliver, dueTime, poll } from './automation.js';
 
 const INDEX_PAGE = 100;
 const POSTS_PAGE = 20;
@@ -20,8 +20,16 @@ export class Workspace extends DurableObject {
   }
 
   async api() {
-    const token = await unseal(this.env.TOKEN_KEY, this.db.get('token'));
-    return instagram(token, this.env.GRAPH_VERSION, this.db.get('owner')?.page);
+    const sealed = this.db.get('token');
+    let token;
+    try { token = await unseal(this.env.TOKEN_KEY, sealed); }
+    catch {
+      const message = 'The saved Instagram token can’t be unlocked. Restore the original Worker keys and redeploy, or reconnect this account with a new token.';
+      if (sealed === this.db.get('token')) this.db.set('tokenError', message);
+      throw new ApiError(message);
+    }
+    if (this.db.get('tokenError')) this.db.set('tokenError', null);
+    return { ...instagram(token, this.env.GRAPH_VERSION, this.db.get('owner')?.page), credential: sealed };
   }
 
   async connect(token) {
@@ -29,14 +37,14 @@ export class Workspace extends DurableObject {
     token = token.trim().replace(/^["']|["']$/g, '');
     if (/\s/.test(token) || token.includes('=')) return fail('That looks like more than the token. Copy only the token itself, without labels or spaces.');
     if (/^IGQ/.test(token)) return fail('That is a retired Basic Display token. Generate a token under Instagram → API setup with Instagram Login.');
-    if (!/^(IG|EAA)/.test(token)) return fail('That doesn’t look like an access token. Instagram tokens start with IG, Facebook Page tokens with EAA.');
+    if (!/^(IG|EAA)/.test(token)) return fail('Access tokens start with IG or EAA. In Meta, choose Generate token next to your Instagram username and copy the result.');
     const api = instagram(token, this.env.GRAPH_VERSION);
     let owner;
     try { owner = await api.profile(); }
     catch (error) {
       if (!(error instanceof ApiError)) throw error;
       if (error.code === 190) return fail('Meta says this token is invalid or expired. Click Generate token again and paste the new one.');
-      if ([10, 200].includes(error.code)) return fail('The token is missing permissions. Regenerate it with the permissions listed in step 3.');
+      if ([10, 200].includes(error.code)) return fail('In Meta, check the Instagram permissions for profile, comments and messaging. Generate a new token and approve access for your creator account.');
       return fail(error.message);
     }
     const encrypted = await seal(this.env.TOKEN_KEY, token);
@@ -47,9 +55,10 @@ export class Workspace extends DurableObject {
     this.db.set('refreshAt', tokenKind(token) === 'facebook' ? Number.MAX_SAFE_INTEGER : Date.now() + 2 * DAY);
     this.db.set('refreshError', null);
     this.db.set('authError', null);
+    this.db.set('tokenError', null);
     // A new token can carry new permissions, so stats cached under the old one are stale.
     this.stats?.clear();
-    this.db.set('mediaIndex', { ...this.db.get('mediaIndex'), headAt: 0, retryAt: 0 });
+    this.db.set('mediaIndex', { ...this.indexState(), headAt: 0, retryAt: 0 });
     await this.wake();
     return json({ username: owner.username });
   }
@@ -73,27 +82,31 @@ export class Workspace extends DurableObject {
     }
     await this.wake();
     if (db.get('authError') || db.get('pausedUntil') > Date.now()) return;
-    let api = await this.api();
+    let api;
+    try { api = await this.api(); }
+    catch (error) {
+      if (db.get('tokenError')) return; // Already visible on the dashboard. Retry after the next tick.
+      throw error;
+    }
     if (db.get('refreshAt') <= Date.now()) {
       const before = db.get('token');
       try {
-        const token = await api.refresh();
+        const token = await accountRequest(db, api, client => client.refresh());
         const encrypted = await seal(this.env.TOKEN_KEY, token);
         if (db.get('token') !== before) return;
         db.set('token', encrypted);
         db.set('refreshAt', Date.now() + 30 * DAY);
         db.set('refreshError', null);
-        api = instagram(token, this.env.GRAPH_VERSION, owner.page);
+        api = await this.api();
       } catch (error) {
         if (db.get('token') !== before) return;
-        backoff(db, error);
         db.set('refreshAt', Date.now() + DAY);
         db.set('refreshError', errorText(error));
       }
     }
     // Instagram's profile picture links expire, so fetch a fresh one twice a day.
     if ((owner.pictureAt || 0) < Date.now() - 12 * 3_600_000) {
-      const profile = await api.profile().catch(() => null);
+      const profile = await accountRequest(db, api, client => client.profile()).catch(() => null);
       const current = db.get('owner');
       db.set('owner', profile?.id === current.id
         ? { ...current, picture: profile.picture, username: profile.username, pictureAt: Date.now() }
@@ -111,7 +124,7 @@ export class Workspace extends DurableObject {
 
   indexState() {
     let index = this.db.get('mediaIndex');
-    if (!index || (index.complete && index.indexedAt < Date.now() - WEEK)) {
+    if (!index?.generation || (index.complete && index.indexedAt < Date.now() - WEEK)) {
       index = { ...index, generation: (index?.generation || 0) + 1, cursor: null, complete: false, retryAt: 0 };
       this.db.set('mediaIndex', index);
     }
@@ -121,7 +134,7 @@ export class Workspace extends DurableObject {
   // The newest posts, so a just-published Reel shows up first. Errors reach the caller.
   async syncNewest(api, owner) {
     const { generation } = this.indexState();
-    const page = await api.media(owner.id, null, 50);
+    const page = await accountRequest(this.db, api, client => client.media(owner.id, null, 50));
     this.db.saveMedia(page.posts, generation);
     this.db.set('mediaIndex', { ...this.db.get('mediaIndex'), headAt: Date.now() });
   }
@@ -134,18 +147,17 @@ export class Workspace extends DurableObject {
         const index = this.indexState();
         if (index.complete || index.retryAt > Date.now()) return;
         let page;
-        try { page = await api.media(owner.id, index.cursor, INDEX_PAGE); }
+        try { page = await accountRequest(this.db, api, client => client.media(owner.id, index.cursor, INDEX_PAGE)); }
         catch (error) {
-          backoff(this.db, error);
           // An expired cursor restarts the pass. Anything else waits a few minutes.
-          this.db.set('mediaIndex', { ...this.db.get('mediaIndex'), retryAt: Date.now() + 300_000,
+          this.db.set('mediaIndex', { ...this.db.get('mediaIndex'), retryAt: Date.now() + 300_000, error: errorText(error),
             ...(error.code === 100 && { cursor: null }) });
           return;
         }
         this.db.saveMedia(page.posts, index.generation);
         const done = !page.next;
-        if (done) this.db.sql.exec('DELETE FROM media WHERE seen < ?', index.generation);
-        this.db.set('mediaIndex', { ...this.db.get('mediaIndex'), cursor: page.next, complete: done,
+        if (done) this.db.sql.exec('DELETE FROM media WHERE seen IS NULL OR seen < ?', index.generation);
+        this.db.set('mediaIndex', { ...this.db.get('mediaIndex'), cursor: page.next, complete: done, error: null,
           ...(done && { indexedAt: Date.now() }) });
         if (done) return;
       }
@@ -154,7 +166,7 @@ export class Workspace extends DurableObject {
   }
 
   async wake() {
-    if (this.db.get('authError')) return;
+    if (this.db.get('authError') || this.db.get('tokenError')) return;
     const alarm = await this.storage.getAlarm();
     const job = this.db.nextJob();
     if (!job) return;
@@ -206,6 +218,7 @@ export class Workspace extends DurableObject {
       if (route === 'POST /api/connect' && !this.demo) return await this.connect(body?.token);
       if (!this.demo && !owner) return fail('Connect Instagram first.');
       if (route === 'GET /api/media') {
+        let warning;
         const query = (url.searchParams.get('q') || '').trim().slice(0, 200);
         const page = Math.min(Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1), 10_000);
         if (!this.demo) {
@@ -216,8 +229,8 @@ export class Workspace extends DurableObject {
           if ((page === 1 || url.searchParams.has('refresh')) && !fresh) {
             try { await this.syncNewest(api, owner); }
             catch (error) {
-              backoff(db, error);
               if (!db.one('SELECT 1 AS n FROM media LIMIT 1')) throw error;
+              warning = 'Showing saved posts. ' + errorText(error);
             }
           }
           // A page past the indexed posts waits for older ones from Instagram, a few pages at most.
@@ -232,7 +245,8 @@ export class Workspace extends DurableObject {
         const index = db.get('mediaIndex');
         return json({
           ...db.posts({ query, page, limit: POSTS_PAGE }),
-          indexing: !index?.complete, indexed: db.one('SELECT COUNT(*) AS n FROM media').n,
+          warning: warning || (!index.complete && index.error && index.retryAt > Date.now() ? 'Some older posts are missing. ' + index.error : undefined),
+          indexing: !index.complete, indexed: db.one('SELECT COUNT(*) AS n FROM media').n,
         });
       }
       if (route === 'GET /api/activity') {
@@ -247,7 +261,7 @@ export class Workspace extends DurableObject {
           return json({ thumbnail: db.one('SELECT thumbnail FROM media WHERE media=?', media)?.thumbnail ?? null });
         }
         this.thumbs.set(media, Date.now());
-        const thumbnail = await (await this.api()).thumbnail(media);
+        const thumbnail = await accountRequest(db, await this.api(), client => client.thumbnail(media));
         db.sql.exec('UPDATE media SET thumbnail=? WHERE media=?', thumbnail, media);
         return json({ thumbnail });
       }
@@ -261,7 +275,7 @@ export class Workspace extends DurableObject {
         this.stats ??= new Map();
         const cached = this.stats.get(media);
         if (cached?.until > Date.now()) return json(cached.data);
-        const data = await (await this.api()).stats(media);
+        const data = await accountRequest(db, await this.api(), client => client.stats(media));
         this.stats.set(media, { data, until: Date.now() + 600_000 });
         // Keep the index's counts current for cards that show them without views.
         db.sql.exec('UPDATE media SET likes=coalesce(?, likes), comments=coalesce(?, comments) WHERE media=?',
@@ -269,22 +283,29 @@ export class Workspace extends DurableObject {
         return json(data);
       }
       if (route === 'POST /api/subscribe' && !this.demo && this.env.META_APP_SECRET && this.env.WEBHOOK_VERIFY_TOKEN) {
-        await (await this.api()).subscribe(owner.id);
+        await accountRequest(db, await this.api(), client => client.subscribe(owner.id));
         db.set('subscribed', true);
         return json({ ok: true });
       }
-      if (route === 'POST /api/rules') {
-        const error = validate(body);
-        if (error) return fail(error);
-        if (body.create && db.one('SELECT media FROM rules WHERE media=?', body.media)) {
-          return fail('This post already has an automation. Edit it from the list.', 409);
+      if (['POST /api/rules', 'POST /api/status', 'POST /api/remove'].includes(route)) {
+        if (!validId(body?.media)) return fail('Choose a post or enter its numeric Instagram media ID.');
+        const current = db.one('SELECT * FROM rules WHERE media=?', body.media);
+        if (route === 'POST /api/rules') {
+          const error = validate(body);
+          if (error) return fail(error);
         }
-        db.saveRule(body);
-        return json({ ok: true });
-      }
-      if (route === 'POST /api/remove' && validId(body?.media)) {
-        db.cancel(body.media);
-        db.sql.exec('DELETE FROM rules WHERE media=?', body.media);
+        if (route === 'POST /api/rules' && body.create === true) {
+          if (current) return fail('This post already has an automation. Edit it from the list.', 409);
+        } else if (!current || current.revision !== body.revision) {
+          return fail('This automation changed or was deleted. Refresh the page before making more changes.', 409);
+        }
+        if (route === 'POST /api/remove') {
+          db.cancel(body.media);
+          db.sql.exec('DELETE FROM rules WHERE media=?', body.media);
+        } else if (route === 'POST /api/status') {
+          if (typeof body.enabled !== 'boolean') return fail('Choose an automation status.');
+          db.saveRule({ ...current, enabled: body.enabled });
+        } else db.saveRule(body);
         return json({ ok: true });
       }
       return fail('Not found', 404);

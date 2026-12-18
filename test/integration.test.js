@@ -25,6 +25,7 @@ async function setup(t, demo = false) {
     thumbnail_url: 'https://img.cdninstagram.com/old.jpg', media_url: 'https://img.cdninstagram.com/old.mp4',
   };
   let currentToken = token;
+  const graph = {};
   const sources = globSync('src/*.js').filter(path => path !== 'src/index.js');
   const mf = new Miniflare(convertV4MiniflareOptions({
     modules: ['src/index.js', ...sources, 'public/match.js'].map(path => ({ type: 'ESModule', path })),
@@ -44,6 +45,7 @@ async function setup(t, demo = false) {
       assert.equal(request.headers.get('authorization'), 'Bearer ' + currentToken);
       const body = request.method === 'POST' ? await request.json() : null;
       calls.push({ path: url.pathname, body });
+      if (graph[url.pathname]) return graph[url.pathname](url);
       switch (url.pathname) {
         case '/v27.0/me': return Response.json(owner);
         case '/v27.0/200/media': {
@@ -86,7 +88,7 @@ async function setup(t, demo = false) {
     cookie = login.headers.get('set-cookie').split(';')[0];
     const response = await post('/api/connect', { token });
     assert.equal(response.status, 200, await response.text());
-    const save = await post('/api/rules', demoPosts[0]);
+    const save = await post('/api/rules', { ...demoPosts[0], create: true });
     assert.equal(save.status, 200, await save.text());
   }
   async function sent() {
@@ -97,7 +99,8 @@ async function setup(t, demo = false) {
     }
     assert.fail(JSON.stringify(await state()) + JSON.stringify(calls));
   }
-  return { mf, get, post, calls, comments, connect, state, sent, latest };
+  const storage = () => mf.unsafeGetDurableObjectStorage('', 'Workspace', { name: 'owner' });
+  return { mf, get, post, calls, comments, connect, state, sent, latest, graph, storage };
 }
 
 test('demo runs without keys, persists edits and cannot contact Instagram', async t => {
@@ -157,7 +160,7 @@ test('post stats show likes and comments, and flag a token without the insights 
   await connect();
   const stats = await (await get('/api/stats?media=18001')).json();
   assert.deepEqual(stats, { likes: 42, comments: 7, views: null, saves: null, shares: null, insights: false,
-    viewsError: 'Check Instagram permissions and app access (code 10).' });
+    viewsError: 'Check the Instagram permissions in your Meta app, then generate a new token (code 10).' });
   const requests = calls.length;
   assert.deepEqual(await (await get('/api/stats?media=18001')).json(), stats);
   assert.equal(calls.length, requests, 'the second request is served from the cache');
@@ -165,7 +168,7 @@ test('post stats show likes and comments, and flag a token without the insights 
 });
 
 test('browse an older Reel, attach LINK and get new comments even years after publication', async t => {
-  const { get, post, connect, latest, mf, comments, calls, sent } = await setup(t);
+  const { get, post, connect, latest, mf, comments, calls, sent, state } = await setup(t);
   await connect();
   // A page past the indexed posts waits for older ones from Instagram instead of coming back short.
   const deep = await (await get('/api/media?page=2')).json();
@@ -198,7 +201,7 @@ test('browse an older Reel, attach LINK and get new comments even years after pu
   assert.equal(thumbnail.thumbnail, 'https://img.cdninstagram.com/fresh.jpg');
   const rule = { ...demoPosts[6], title: reel.title, media: reel.media, keyword: 'link', create: true };
   assert.equal((await post('/api/rules', rule)).status, 200);
-  await post('/api/rules', { ...demoPosts[0], enabled: false });
+  assert.equal((await post('/api/status', { ...(await state()).rules[0], enabled: false })).status, 200);
   comments.push(
     { id: '300', from: { id: '701' }, text: 'LINK!', timestamp: new Date().toISOString() },
     { id: '299', from: { id: '702' }, text: 'link', timestamp: new Date(Date.now() - 60_000).toISOString() },
@@ -235,14 +238,14 @@ test('refresh after publishing and deliver the resource assigned to the new vide
 });
 
 test('explicit recent-comment opt-in is creation-only and cannot bypass the reply window', async t => {
-  const { post, connect, comments, mf, sent } = await setup(t);
+  const { state, post, connect, comments, mf, sent } = await setup(t);
   await connect();
   const rule = { ...demoPosts[6], keyword: 'link', create: true, includeRecent: true };
   assert.equal((await post('/api/rules', { ...rule, enabled: false })).status, 400);
   assert.equal((await post('/api/rules', rule)).status, 200);
   assert.equal((await post('/api/rules', rule)).status, 409);
   assert.equal((await post('/api/rules', { ...rule, create: false })).status, 400);
-  await post('/api/rules', { ...demoPosts[0], enabled: false });
+  assert.equal((await post('/api/status', { ...(await state()).rules[0], enabled: false })).status, 200);
   for (const [id, days] of [['300', 3], ['299', 8]]) {
     comments.push({ id, text: 'Link', from: { id: '711' }, timestamp: new Date(Date.now() - days * 86_400_000).toISOString() });
   }
@@ -299,4 +302,78 @@ test('connect explains common token mistakes before calling Meta', async t => {
   assert.match((await connect('IGQVJabc')).error, /Basic Display/);
   assert.match((await connect('hello')).error, /start with IG/);
   assert.deepEqual(calls, []);
+});
+
+test('stale tabs cannot overwrite, delete or recreate a changed automation', async t => {
+  const { post, state } = await setup(t, true);
+  const [first] = (await state()).rules;
+  const edit = { ...first, create: false, url: 'https://example.org/new' };
+  assert.equal((await post('/api/rules', edit)).status, 200);
+  for (const route of ['rules', 'status', 'remove']) {
+    assert.equal((await post('/api/' + route, first)).status, 409);
+  }
+  const [current] = (await state()).rules;
+  assert.equal((await post('/api/status', { ...current, url: first.url, enabled: false })).status, 200);
+  const [paused] = (await state()).rules;
+  assert.equal(paused.enabled, false);
+  assert.equal(paused.url, edit.url);
+  assert.equal((await post('/api/remove', paused)).status, 200);
+  assert.equal((await post('/api/rules', paused)).status, 409);
+  assert.ok(!(await state()).rules.some(rule => rule.media === first.media));
+});
+
+test('long literal searches and object property names work in the Worker database', async t => {
+  const { get } = await setup(t, true);
+  for (const query of ['constructor', '__proto__', 'my_long_caption_%'.repeat(10)]) {
+    for (const route of ['activity', 'media']) {
+      const response = await get('/api/' + route + '?q=' + encodeURIComponent(query));
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.deepEqual(result.activity || result.posts, []);
+    }
+  }
+});
+
+test('a complete reindex drops old and legacy unversioned posts only after the last page', async t => {
+  const { get, connect, graph, storage, latest } = await setup(t);
+  await connect();
+  const first = await (await get('/api/media')).json();
+  assert.equal(first.indexing, false);
+  assert.equal(first.total, 2);
+  const sql = await storage();
+  await sql.exec("UPDATE media SET seen=NULL WHERE media='18007'");
+  await sql.exec("UPDATE settings SET value=json_set(value,'$.indexedAt',0) WHERE key='mediaIndex'");
+  graph['/v27.0/200/media'] = () => Response.json({ data: [{ ...latest, id: '18010' }] });
+  const next = await (await get('/api/media?refresh=1')).json();
+  assert.equal(next.indexing, false);
+  assert.deepEqual(next.posts.map(row => row.media), ['18010']);
+});
+
+test('a scheduled rate limit protects delivery and serves saved posts without extending the pause', async t => {
+  const { get, connect, graph, storage, state, calls, mf } = await setup(t);
+  await connect();
+  await get('/api/media');
+  await (await storage()).exec("UPDATE settings SET value=json_set(value,'$.headAt',0) WHERE key='mediaIndex'");
+  graph['/v27.0/200/media'] = () => Response.json({ error: { code: 4 } }, { status: 429 });
+  await (await mf.getWorker()).scheduled({ cron: '* * * * *' });
+  const { pausedUntil } = await state();
+  assert.ok(pausedUntil > Date.now());
+  const count = calls.length;
+  const result = await (await get('/api/media?refresh=1')).json();
+  assert.match(result.warning, /Showing saved posts/);
+  assert.equal(result.posts.length, 2);
+  assert.equal((await get('/api/stats?media=18001')).status, 502);
+  assert.equal((await get('/api/thumbnail?media=18001')).status, 502);
+  assert.equal((await state()).pausedUntil, pausedUntil);
+  assert.equal(calls.length, count);
+});
+
+test('a token that cannot be decrypted gives recovery instructions and reconnect clears them', async t => {
+  const { get, post, connect, storage, state } = await setup(t);
+  await connect();
+  await (await storage()).exec(`UPDATE settings SET value='"invalid"' WHERE key='token'`);
+  assert.equal((await get('/api/media')).status, 502);
+  assert.match((await state()).authError, /Restore the original Worker keys/);
+  assert.equal((await post('/api/connect', { token })).status, 200);
+  assert.equal((await state()).authError, null);
 });
